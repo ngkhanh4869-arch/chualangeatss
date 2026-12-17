@@ -12,14 +12,14 @@ import {
   CampusId,
   Eatery,
   formatPriceVnd,
+  getEateryBusynessAtHour,
   getGoogleMapsWalkingUrl,
-  TimeSlotId,
 } from '../data/chuaLangData';
 
 interface EateryCardProps {
   eatery: Eatery;
   activeCampus: CampusId;
-  activeTimeSlot: TimeSlotId;
+  selectedHour: number;
   isSelected: boolean;
   isBookmarked: boolean;
   onSelect: (eatery: Eatery) => void;
@@ -30,7 +30,7 @@ interface EateryCardProps {
 export const EateryCard: React.FC<EateryCardProps> = ({
   eatery,
   activeCampus,
-  activeTimeSlot,
+  selectedHour,
   isSelected,
   isBookmarked,
   onSelect,
@@ -39,14 +39,16 @@ export const EateryCard: React.FC<EateryCardProps> = ({
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
   const walkMin = eatery.walkMinutes[activeCampus];
-  const busyStatus = eatery.peakHours[activeTimeSlot];
+  const busyStatus = getEateryBusynessAtHour(eatery, selectedHour);
 
   const busyTextClass =
     busyStatus === 'Vắng khách'
       ? 'text-[#15803D]'
       : busyStatus === 'Đông vừa'
       ? 'text-[#B45309]'
-      : 'text-[#B91C1C]';
+      : busyStatus === 'Quá tải'
+      ? 'text-[#B91C1C]'
+      : 'text-[#78716C]';
 
   return (
     <article
@@ -57,7 +59,7 @@ export const EateryCard: React.FC<EateryCardProps> = ({
           : 'border-[#E5DFD7] hover:border-[#C8BFB4]'
       }`}
     >
-      {/* 4:3 Visual Header (Generated Photo or Typographic Street Card) */}
+      {/* Clean 4:3 Food Photograph */}
       <button
         type="button"
         onClick={() => onOpenDetail(eatery)}
@@ -66,42 +68,45 @@ export const EateryCard: React.FC<EateryCardProps> = ({
         {eatery.imageUrl && !imgFailed ? (
           <img
             src={eatery.imageUrl}
-            alt={`${eatery.name} - ${eatery.signatureDish}`}
+            alt={eatery.name}
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
-            className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+            className={`w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300 ${
+              busyStatus === 'Đóng cửa' ? 'opacity-70 grayscale-[35%]' : ''
+            }`}
           />
         ) : (
           <div className="w-full h-full p-5 flex flex-col justify-between bg-gradient-to-br from-[#F7F3EC] to-[#EAE3D7]">
-            <div className="flex items-center justify-between text-xs text-[#57534E]">
-              <span className="font-medium">{eatery.category}</span>
+            <div className="flex items-center justify-between text-xs font-mono uppercase tracking-wider text-[#57534E]">
+              <span>{eatery.category}</span>
               <Utensils className="w-4 h-4 text-[#EE3E2B]/75" />
             </div>
-            <div>
-              <p className="font-display text-lg font-bold text-[#1C1917] leading-snug line-clamp-2">
-                {eatery.signatureDish}
-              </p>
-              <p className="text-xs text-[#57534E] mt-1 truncate">{eatery.address}</p>
-            </div>
+            <p className="font-display text-lg font-bold text-[#1C1917] leading-snug line-clamp-2">
+              {eatery.name}
+            </p>
           </div>
         )}
       </button>
 
-      {/* Card Body */}
+      {/* Essential Card Body — Additional Details Show on Click */}
       <div className="p-4 flex-1 flex flex-col justify-between gap-3">
-        <div className="space-y-1.5">
-          {/* Quiet 1-line kicker (no pill badges) */}
-          <div className="flex items-center justify-between gap-2">
-            <div className="text-xs text-[#57534E] truncate">
-              <span>{eatery.areaZone}</span>
-              <span aria-hidden="true" className="mx-1.5">·</span>
-              <span>{eatery.category}</span>
-            </div>
+        <div className="space-y-2">
+          {/* Title + Bookmark */}
+          <div className="flex items-start justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => onOpenDetail(eatery)}
+              className="text-left min-w-0 flex-1 cursor-pointer"
+            >
+              <h3 className="font-display text-[17px] font-extrabold tracking-tight text-[#1C1917] leading-snug hover:text-[#EE3E2B] transition-colors line-clamp-1">
+                {eatery.name}
+              </h3>
+            </button>
             <button
               type="button"
               onClick={() => onToggleBookmark(eatery)}
               aria-label={isBookmarked ? 'Bỏ lưu quán ruột' : 'Lưu quán ruột'}
-              className={`p-1.5 -m-1 rounded-lg transition-colors cursor-pointer ${
+              className={`p-1 -m-0.5 rounded-lg transition-colors cursor-pointer shrink-0 ${
                 isBookmarked
                   ? 'text-[#EE3E2B]'
                   : 'text-[#8C847B] hover:text-[#1C1917]'
@@ -114,65 +119,54 @@ export const EateryCard: React.FC<EateryCardProps> = ({
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onOpenDetail(eatery)}
-            className="text-left w-full cursor-pointer"
-          >
-            <h3 className="font-display text-base font-bold text-[#1C1917] leading-snug hover:text-[#EE3E2B] transition-colors line-clamp-1">
-              {eatery.name}
-            </h3>
-          </button>
-
-          {/* Unboxed key metadata line */}
-          <div className="text-[13px] text-[#1C1917] font-medium tabular-nums flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-            <span>{walkMin} phút từ {CAMPUSES[activeCampus].shortName}</span>
-            <span aria-hidden="true" className="text-[#A8A095]">·</span>
-            <span>
+          {/* Core Price & Walking Distance */}
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="font-mono text-sm font-bold text-[#EE3E2B] tabular-nums">
               {formatPriceVnd(eatery.priceMin)}–{formatPriceVnd(eatery.priceMax)}
             </span>
+            <span className="font-mono text-xs font-semibold text-[#1C1917] tabular-nums">
+              {walkMin}p từ {CAMPUSES[activeCampus].shortName}
+            </span>
+          </div>
+
+          {/* Core Ratings & Current Crowdedness */}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#57534E] tabular-nums pt-0.5">
+            <span className="font-mono text-[11.5px] font-semibold text-[#1C1917]">
+              Vệ sinh {eatery.hygieneScore.toFixed(1)}★
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono text-[11.5px]">
+              Nhanh {eatery.speedScore.toFixed(1)}★
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className={`font-semibold ${busyTextClass}`}>{busyStatus}</span>
             {eatery.hasAC && (
               <>
-                <span aria-hidden="true" className="text-[#A8A095]">·</span>
-                <span className="inline-flex items-center gap-1 text-[#0369A1]">
-                  <Snowflake className="w-3.5 h-3.5" />
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1 text-[#0369A1] font-medium">
+                  <Snowflake className="w-3 h-3" />
                   Điều hòa
                 </span>
               </>
             )}
           </div>
 
-          {/* Ratings & Current Busyness */}
-          <div className="text-xs text-[#57534E] tabular-nums flex flex-wrap items-center gap-x-2 gap-y-1 pt-0.5">
-            <span>Vệ sinh {eatery.hygieneScore.toFixed(1)}★</span>
-            <span aria-hidden="true">·</span>
-            <span>Nhanh {eatery.speedScore.toFixed(1)}★</span>
-            <span aria-hidden="true">·</span>
-            <span className={`font-semibold ${busyTextClass}`}>{busyStatus}</span>
-          </div>
-
-          {eatery.isSponsoredCombo && eatery.comboText && (
-            <p className="text-xs text-[#B45309] font-medium pt-1 line-clamp-1">
-              Ưu đãi SV: {eatery.comboText}
-            </p>
-          )}
-
           {eatery.hasWarningAlert && eatery.warningNote && (
-            <p className="text-xs text-[#B91C1C] font-medium pt-1 flex items-start gap-1.5">
+            <p className="text-xs text-[#B91C1C] font-medium flex items-start gap-1.5 pt-0.5">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-              <span className="line-clamp-2">{eatery.warningNote}</span>
+              <span className="line-clamp-1">{eatery.warningNote}</span>
             </p>
           )}
         </div>
 
         {/* Actions */}
-        <div className="pt-2 border-t border-[#F2EEE9] flex items-center justify-between gap-2">
+        <div className="pt-2.5 border-t border-[#F2EEE9] flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => onOpenDetail(eatery)}
             className="text-xs font-semibold text-[#1C1917] hover:text-[#EE3E2B] transition-colors cursor-pointer py-1"
           >
-            Thực đơn & Đánh giá ({eatery.reviewCount})
+            Xem thực đơn & Đánh giá ({eatery.reviewCount})
           </button>
           <a
             href={getGoogleMapsWalkingUrl(activeCampus, eatery)}

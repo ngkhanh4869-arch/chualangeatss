@@ -2,7 +2,103 @@ export type CampusId = 'FTU' | 'DAV' | 'VYA';
 
 export type TimeSlotId = 'break_0910' | 'lunch_1130' | 'evening_1730';
 
-export type BusyLevel = 'Vắng khách' | 'Đông vừa' | 'Quá tải';
+export type BusyLevel = 'Vắng khách' | 'Đông vừa' | 'Quá tải' | 'Đóng cửa';
+
+export interface HourPeriod {
+  hour: number;
+  rangeLabel: string;
+  contextLabel: string;
+}
+
+export const HOUR_PERIODS: HourPeriod[] = [
+  { hour: 6, rangeLabel: '06:00 – 07:00', contextLabel: 'Ăn sáng sớm' },
+  { hour: 7, rangeLabel: '07:00 – 08:00', contextLabel: 'Trước ca học 1' },
+  { hour: 8, rangeLabel: '08:00 – 09:00', contextLabel: 'Trong ca 1' },
+  { hour: 9, rangeLabel: '09:00 – 10:00', contextLabel: 'Nghỉ giữa tiết (09:10)' },
+  { hour: 10, rangeLabel: '10:00 – 11:00', contextLabel: 'Trước giờ trưa' },
+  { hour: 11, rangeLabel: '11:00 – 12:00', contextLabel: 'Cao điểm trưa (11:30)' },
+  { hour: 12, rangeLabel: '12:00 – 13:00', contextLabel: 'Giờ nghỉ trưa' },
+  { hour: 13, rangeLabel: '13:00 – 14:00', contextLabel: 'Đầu giờ chiều' },
+  { hour: 14, rangeLabel: '14:00 – 15:00', contextLabel: 'Nghỉ giữa tiết chiều' },
+  { hour: 15, rangeLabel: '15:00 – 16:00', contextLabel: 'Xế chiều' },
+  { hour: 16, rangeLabel: '16:00 – 17:00', contextLabel: 'Trước giờ tan' },
+  { hour: 17, rangeLabel: '17:00 – 18:00', contextLabel: 'Tan học chiều (17:30)' },
+  { hour: 18, rangeLabel: '18:00 – 19:00', contextLabel: 'Ăn tối sớm' },
+  { hour: 19, rangeLabel: '19:00 – 20:00', contextLabel: 'Giờ ăn tối' },
+  { hour: 20, rangeLabel: '20:00 – 21:00', contextLabel: 'Tối muộn' },
+  { hour: 21, rangeLabel: '21:00 – 22:00', contextLabel: 'Ăn đêm' },
+  { hour: 22, rangeLabel: '22:00 – 23:00', contextLabel: 'Đêm muộn' },
+  { hour: 23, rangeLabel: '23:00 – 06:00', contextLabel: 'Ngoài giờ hành chính' },
+];
+
+export function getDefaultPeriodHour(date: Date = new Date()): number {
+  const h = date.getHours();
+  if (h >= 6 && h <= 22) return h;
+  return 23;
+}
+
+export function formatDeviceClock(date: Date = new Date()): string {
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+export function getPeriodForHour(hour: number): HourPeriod {
+  return HOUR_PERIODS.find((p) => p.hour === hour) || HOUR_PERIODS[5];
+}
+
+function isHourWithinOpeningSchedule(openingHours: string | undefined, hour: number): boolean {
+  if (!openingHours) {
+    return hour >= 6 && hour <= 22;
+  }
+  const ranges = openingHours.split('·').map((s) => s.trim());
+  for (const part of ranges) {
+    const match = part.match(/(\d{1,2}):(\d{2})\s*[–-]\s*(\d{1,2}):(\d{2})/);
+    if (!match) continue;
+    const startMin = Number(match[1]) * 60 + Number(match[2]);
+    const endMin = Number(match[3]) * 60 + Number(match[4]);
+    const slotStartMin = hour * 60;
+    const slotEndMin = hour === 23 ? 23 * 60 + 59 : (hour + 1) * 60;
+    if (slotEndMin > startMin && slotStartMin < endMin) {
+      return true;
+    }
+  }
+  return ranges.every((r) => !/\d{1,2}:\d{2}/.test(r));
+}
+
+export function getEateryBusynessAtHour(eatery: Eatery, hour: number): BusyLevel {
+  if (!isHourWithinOpeningSchedule(eatery.openingHours, hour)) {
+    return 'Đóng cửa';
+  }
+  if (hour === 9) return eatery.peakHours.break_0910;
+  if (hour === 11 || hour === 12) return eatery.peakHours.lunch_1130;
+  if (hour === 17 || hour === 18) return eatery.peakHours.evening_1730;
+
+  if (hour === 7 || hour === 8) {
+    if (eatery.category === 'Cơm & Xôi' || eatery.category === 'Bánh mì & Ăn nhanh') {
+      return eatery.peakHours.break_0910 === 'Quá tải' ? 'Quá tải' : 'Đông vừa';
+    }
+    return 'Vắng khách';
+  }
+
+  if (hour === 10 || hour === 13) {
+    return eatery.peakHours.lunch_1130 === 'Quá tải' ? 'Đông vừa' : 'Vắng khách';
+  }
+
+  if (hour >= 14 && hour <= 16) {
+    if (eatery.category === 'Chè & Đồ uống') return 'Đông vừa';
+    return 'Vắng khách';
+  }
+
+  if (hour >= 19 && hour <= 21) {
+    if (eatery.category === 'Chè & Đồ uống' || eatery.category === 'Mì & Quán ngồi') {
+      return eatery.peakHours.evening_1730;
+    }
+    return eatery.peakHours.evening_1730 === 'Quá tải' ? 'Đông vừa' : 'Vắng khách';
+  }
+
+  return 'Vắng khách';
+}
 
 export type EateryCategory =
   | 'Cơm & Xôi'
@@ -29,6 +125,8 @@ export interface Eatery {
   category: EateryCategory;
   address: string;
   areaZone: AreaZone;
+  openingHours?: string;
+  focusNote?: string;
   priceMin: number;
   priceMax: number;
   walkMinutes: Record<CampusId, number>;
@@ -44,7 +142,7 @@ export interface Eatery {
   reviewCount: number;
   signatureDish: string;
   menuItems: MenuItem[];
-  peakHours: Record<TimeSlotId, BusyLevel>;
+  peakHours: Record<TimeSlotId, 'Vắng khách' | 'Đông vừa' | 'Quá tải'>;
   imageUrl?: string;
   isSponsoredCombo?: boolean;
   comboText?: string;
@@ -109,7 +207,7 @@ export const CAMPUSES: Record<CampusId, CampusGate> = {
     id: 'VYA',
     shortName: 'Cổng VYA',
     fullName: 'Học viện Thanh thiếu niên (VYA)',
-    address: '3-5 Chùa Láng / Ngõ 59 Chùa Láng',
+    address: '3-5 Chùa Láng, Đống Đa, Hà Nội',
     lat: 21.02175,
     lng: 105.80915,
     mapX: 77,
@@ -132,7 +230,11 @@ export function getCurrentDefaultTimeSlot(): TimeSlotId {
 
 export function getGoogleMapsWalkingUrl(campusId: CampusId, eatery: Eatery): string {
   const origin = CAMPUSES[campusId];
-  return `https://www.google.com/maps/dir/?api=1&origin=${origin.lat},${origin.lng}&destination=${eatery.lat},${eatery.lng}&travelmode=walking`;
+  const destination =
+    eatery.isCommunityAdded || eatery.hasWarningAlert
+      ? `${eatery.lat},${eatery.lng}`
+      : encodeURIComponent(`${eatery.name}, ${eatery.address}, Đống Đa, Hà Nội`);
+  return `https://www.google.com/maps/dir/?api=1&origin=${origin.lat},${origin.lng}&destination=${destination}&travelmode=walking`;
 }
 
 export function formatPriceVnd(value: number): string {
@@ -146,9 +248,11 @@ export const SEED_EATERIES: Eatery[] = [
     category: 'Cơm & Xôi',
     address: 'Số 1 Ngõ 59 Chùa Láng',
     areaZone: 'Ngõ 59 - Gần KTX VYA',
-    priceMin: 18000,
-    priceMax: 32000,
-    walkMinutes: { FTU: 5, DAV: 3, VYA: 2 },
+    openingHours: '08:00 – 23:00',
+    focusNote: 'Chuyên xôi xéo dẻo nóng & gà xé bơ tỏi bán xuyên tối',
+    priceMin: 20000,
+    priceMax: 35000,
+    walkMinutes: { FTU: 5, DAV: 3, VYA: 1 },
     lat: 21.02198,
     lng: 105.80872,
     mapX: 70,
@@ -158,29 +262,31 @@ export const SEED_EATERIES: Eatery[] = [
     hygieneScore: 4.5,
     speedScore: 4.7,
     overallScore: 4.6,
-    reviewCount: 3,
-    signatureDish: 'Xôi thịt kho trứng · 25k',
+    reviewCount: 2,
+    signatureDish: 'Xôi Ruốc Hành · 30k / Gà Xé Bơ Tỏi · 35k',
     menuItems: [
-      { name: 'Xôi trứng chả', price: 18000 },
-      { name: 'Xôi thịt kho tàu + trứng', price: 25000, note: 'Suất bán chạy' },
-      { name: 'Xôi thập cẩm đầy đủ', price: 32000 },
-      { name: 'Trà đá / Sữa đậu nành', price: 5000 },
+      { name: 'Xôi Ruốc Hành', price: 30000, note: 'Suất bán chạy nhất' },
+      { name: 'Xôi Gà Xé Bơ Tỏi', price: 35000 },
+      { name: 'Xôi Ruốc Hành Rong Biển', price: 35000 },
+      { name: 'Trà chanh trân châu trắng', price: 20000 },
     ],
     peakHours: {
       break_0910: 'Đông vừa',
       lunch_1130: 'Quá tải',
       evening_1730: 'Đông vừa',
     },
-    imageUrl: '/src/assets/images/xoi_sung_suc_1797525234267.jpg',
+    imageUrl: '/assets/food/xoi_xeo.jpg',
     isSponsoredCombo: true,
-    comboText: 'Combo Sinh Viên: Xôi thịt kho trứng + trà đá chỉ 25.000đ',
+    comboText: 'Combo Sinh Viên: Xôi Ruốc Hành + Trà chanh chỉ 38.000đ',
   },
   {
-    id: 'banh-canh-ghe-91',
-    name: 'Bánh Canh Ghẹ Ngõ 91',
+    id: 'bep-nha-dua',
+    name: 'Bếp Nhà Dứa',
     category: 'Bún & Phở',
-    address: 'Ngõ 91 Chùa Láng (sát tường FTU)',
+    address: 'Số 4 Ngõ 91 Chùa Láng',
     areaZone: 'Ngõ 91 - Cạnh FTU',
+    openingHours: '08:30 – 19:30',
+    focusNote: 'Bánh canh ghẹ & bún thái hải sản có phòng điều hòa mát',
     priceMin: 30000,
     priceMax: 45000,
     walkMinutes: { FTU: 2, DAV: 5, VYA: 8 },
@@ -188,17 +294,17 @@ export const SEED_EATERIES: Eatery[] = [
     lng: 105.80495,
     mapX: 23,
     mapY: 31,
-    hasAC: false,
+    hasAC: true,
     isFastTakeaway: false,
-    hygieneScore: 4.1,
+    hygieneScore: 4.4,
     speedScore: 4.3,
-    overallScore: 4.2,
-    reviewCount: 2,
-    signatureDish: 'Bánh canh ghẹ chả cá · 35k',
+    overallScore: 4.5,
+    reviewCount: 1,
+    signatureDish: 'Bánh Canh Ghẹ Chả Cá · 35k',
     menuItems: [
       { name: 'Bánh canh ghẹ suất thường', price: 30000 },
-      { name: 'Bánh canh ghẹ đầy đủ tôm trứng cút', price: 38000 },
-      { name: 'Bánh canh đặc biệt', price: 45000 },
+      { name: 'Bánh canh ghẹ đầy đủ tôm & chả cá', price: 38000, note: 'Có điều hòa ngồi mát' },
+      { name: 'Bún thái hải sản chua cay', price: 42000 },
       { name: 'Quẩy giòn thêm', price: 5000 },
     ],
     peakHours: {
@@ -206,31 +312,34 @@ export const SEED_EATERIES: Eatery[] = [
       lunch_1130: 'Đông vừa',
       evening_1730: 'Đông vừa',
     },
-    imageUrl: '/src/assets/images/banh_canh_ghe_1797525232380.jpg',
+    imageUrl: '/assets/food/banh_canh_cua.jpg',
   },
   {
-    id: 'bun-cha-ngo-ftu',
-    name: 'Bún Chả Cô Hằng Ngõ 91',
+    id: 'bun-cha-ba-dung',
+    name: 'Bún Chả Bà Dung',
     category: 'Bún & Phở',
-    address: 'Tay phải Ngõ 91 Chùa Láng, cạnh FTU',
-    areaZone: 'Ngõ 91 - Cạnh FTU',
+    address: '112B Phố Chùa Láng',
+    areaZone: 'Mặt đường Chùa Láng',
+    openingHours: '10:00 – 14:30',
+    focusNote: 'Bún chả nướng than hoa truyền thống, suất nhiều bún thịt',
     priceMin: 25000,
-    priceMax: 35000,
-    walkMinutes: { FTU: 2, DAV: 5, VYA: 8 },
-    lat: 21.02351,
-    lng: 105.80512,
-    mapX: 26,
-    mapY: 22,
+    priceMax: 45000,
+    walkMinutes: { FTU: 2, DAV: 3, VYA: 5 },
+    lat: 21.02302,
+    lng: 105.80638,
+    mapX: 43,
+    mapY: 46,
     hasAC: false,
     isFastTakeaway: false,
     hygieneScore: 4.3,
     speedScore: 4.2,
     overallScore: 4.5,
-    reviewCount: 2,
-    signatureDish: 'Bún chả suất sinh viên · 25k',
+    reviewCount: 1,
+    signatureDish: 'Bún Chả Nướng Than Hoa · 35k',
     menuItems: [
       { name: 'Bún chả suất sinh viên', price: 25000, note: 'Đầy đặn, nhiều bún' },
-      { name: 'Bún chả suất thường + nem', price: 35000 },
+      { name: 'Bún chả suất thường + nem rán', price: 35000 },
+      { name: 'Bún chả đặc biệt', price: 45000 },
       { name: 'Trà đá miễn phí', price: 0 },
     ],
     peakHours: {
@@ -238,63 +347,68 @@ export const SEED_EATERIES: Eatery[] = [
       lunch_1130: 'Quá tải',
       evening_1730: 'Vắng khách',
     },
-    imageUrl: '/src/assets/images/bun_cha_ha_noi_1797525234758.jpg',
+    imageUrl: '/assets/food/bun_cha.jpg',
   },
   {
-    id: 'bun-rieu-canh-dav',
-    name: 'Bún Riêu Cua Cạnh DAV',
+    id: 'bun-rieu-bong',
+    name: 'Bún Riêu Bông',
     category: 'Bún & Phở',
-    address: 'Ngõ 69 Chùa Láng (sát Học viện Ngoại giao)',
+    address: 'Số 61 Phố Chùa Láng',
     areaZone: 'Cổng & Cạnh DAV',
-    priceMin: 22000,
-    priceMax: 35000,
-    walkMinutes: { FTU: 4, DAV: 2, VYA: 5 },
-    lat: 21.02274,
-    lng: 105.80735,
-    mapX: 50,
-    mapY: 36,
+    openingHours: '07:00 – 21:30',
+    focusNote: 'Bún riêu trộn & riêu nước cua đồng sát cổng DAV',
+    priceMin: 30000,
+    priceMax: 50000,
+    walkMinutes: { FTU: 4, DAV: 1, VYA: 3 },
+    lat: 21.02262,
+    lng: 105.80785,
+    mapX: 60,
+    mapY: 53,
     hasAC: true,
     isFastTakeaway: true,
-    hygieneScore: 4.4,
+    hygieneScore: 4.6,
     speedScore: 4.6,
-    overallScore: 4.5,
-    reviewCount: 2,
-    signatureDish: 'Bún riêu đậu thịt bò · 25k',
+    overallScore: 4.6,
+    reviewCount: 1,
+    signatureDish: 'Tô Bông Trộn Bò Đậu · 40k',
     menuItems: [
-      { name: 'Bún riêu đậu giò', price: 22000 },
-      { name: 'Bún riêu bò đậu', price: 28000, note: 'Có điều hòa' },
-      { name: 'Bún riêu full topping', price: 35000 },
+      { name: 'Tô truyền thống (riêu cua, đậu, giò)', price: 38000 },
+      { name: 'Tô Bông Trộn đặc biệt', price: 45000, note: 'Món bán chạy nhất' },
+      { name: 'Tô Bông Mọc đầy đủ', price: 50000 },
+      { name: 'Trà tắc tươi', price: 18000 },
     ],
     peakHours: {
       break_0910: 'Vắng khách',
       lunch_1130: 'Đông vừa',
-      evening_1730: 'Vắng khách',
+      evening_1730: 'Đông vừa',
     },
-    imageUrl: '/src/assets/images/bun_rieu_cua_1797525234935.jpg',
+    imageUrl: '/assets/food/bun_rieu.jpg',
   },
   {
-    id: 'che-xoan-chua-lang',
-    name: 'Chè Xoan Chùa Láng',
+    id: 'che-xoan',
+    name: 'Chè Xoan',
     category: 'Chè & Đồ uống',
-    address: 'Mặt đường Chùa Láng (đối diện ngõ 85)',
+    address: 'Số 111 Phố Chùa Láng',
     areaZone: 'Mặt đường Chùa Láng',
+    openingHours: '09:30 – 22:30',
+    focusNote: 'Chè khúc bạch, chè thập cẩm & tàu hũ cốt dừa tránh nóng',
     priceMin: 20000,
-    priceMax: 30000,
-    walkMinutes: { FTU: 3, DAV: 3, VYA: 6 },
+    priceMax: 32000,
+    walkMinutes: { FTU: 2, DAV: 2, VYA: 5 },
     lat: 21.02295,
     lng: 105.80652,
-    mapX: 43,
+    mapX: 45,
     mapY: 57,
     hasAC: true,
     isFastTakeaway: true,
     hygieneScore: 4.6,
     speedScore: 4.5,
     overallScore: 4.6,
-    reviewCount: 2,
-    signatureDish: 'Chè thập cẩm bát to · 22k',
+    reviewCount: 1,
+    signatureDish: 'Chè Khúc Bạch / Thập Cẩm · 25k',
     menuItems: [
       { name: 'Chè thập cẩm cốt dừa', price: 22000, note: 'Bát siêu đầy' },
-      { name: 'Chè thái sầu riêng', price: 30000 },
+      { name: 'Chè khúc bạch hạnh nhân', price: 28000 },
       { name: 'Tào phớ trân châu đường đen', price: 20000 },
     ],
     peakHours: {
@@ -302,31 +416,33 @@ export const SEED_EATERIES: Eatery[] = [
       lunch_1130: 'Đông vừa',
       evening_1730: 'Đông vừa',
     },
-    imageUrl: '/src/assets/images/che_xoan_ha_noi_1797525235415.jpg',
+    imageUrl: '/assets/food/che_khuc_bach.jpg',
   },
   {
-    id: 'banh-mi-tam-giac',
-    name: 'Bánh Mì Tam Giác & Trà Chanh',
+    id: 'banh-mi-one-one',
+    name: 'Bánh Mì One One',
     category: 'Bánh mì & Ăn nhanh',
-    address: 'Sát Cổng 2 FTU, Chùa Láng',
+    address: 'Sát Cổng 2 FTU, Phố Chùa Láng',
     areaZone: 'Ngõ 91 - Cạnh FTU',
-    priceMin: 15000,
-    priceMax: 25000,
+    openingHours: '06:30 – 21:00',
+    focusNote: 'Doner Kebab tam giác nướng giòn kẹp thịt mang đi trong 2 phút',
+    priceMin: 18000,
+    priceMax: 28000,
     walkMinutes: { FTU: 1, DAV: 4, VYA: 7 },
     lat: 21.02315,
     lng: 105.80568,
-    mapX: 35,
-    mapY: 53,
+    mapX: 34,
+    mapY: 50,
     hasAC: false,
     isFastTakeaway: true,
-    hygieneScore: 4.0,
+    hygieneScore: 4.2,
     speedScore: 4.9,
     overallScore: 4.4,
-    reviewCount: 2,
-    signatureDish: 'Bánh mì tam giác nướng · 18k',
+    reviewCount: 1,
+    signatureDish: 'Bánh Mì Doner Kebab Thịt Nướng · 20k',
     menuItems: [
-      { name: 'Bánh mì tam giác gà nướng', price: 18000, note: 'Lấy trong 2 phút' },
-      { name: 'Bánh mì pate xúc xích trứng', price: 20000 },
+      { name: 'Bánh mì Doner Kebab truyền thống', price: 20000, note: 'Lấy ngay trong 2 phút' },
+      { name: 'Bánh mì Kebab thêm thịt + phô mai', price: 28000 },
       { name: 'Trà chanh tươi', price: 10000 },
     ],
     peakHours: {
@@ -334,61 +450,66 @@ export const SEED_EATERIES: Eatery[] = [
       lunch_1130: 'Đông vừa',
       evening_1730: 'Vắng khách',
     },
-    imageUrl: '/src/assets/images/banh_mi_vietnam_1797525235729.jpg',
+    imageUrl: '/assets/food/doner_kebab.jpg',
   },
   {
-    id: 'com-binh-dan-ngo-59',
-    name: 'Cơm Bình Dân KTX Ngõ 59',
+    id: 'com-tam-sai-thanh-1989',
+    name: 'Cơm Tấm Sài Thành 1989',
     category: 'Cơm & Xôi',
-    address: 'Ngõ 59 Chùa Láng, cạnh KTX Học viện Thanh thiếu niên',
+    address: 'Số 18 Ngõ 59 Chùa Láng',
     areaZone: 'Ngõ 59 - Gần KTX VYA',
-    priceMin: 22000,
-    priceMax: 30000,
-    walkMinutes: { FTU: 6, DAV: 3, VYA: 2 },
+    openingHours: '10:00 – 21:30',
+    focusNote: 'Cơm tấm sườn nướng bì chả chuẩn vị Sài Gòn, chỗ ngồi rộng',
+    priceMin: 25000,
+    priceMax: 45000,
+    walkMinutes: { FTU: 6, DAV: 4, VYA: 2 },
     lat: 21.02182,
     lng: 105.80852,
     mapX: 67,
     mapY: 32,
     hasAC: true,
     isFastTakeaway: false,
-    hygieneScore: 4.2,
+    hygieneScore: 4.4,
     speedScore: 4.5,
-    overallScore: 4.3,
-    reviewCount: 2,
-    signatureDish: 'Cơm sinh viên 3 món · 24k',
+    overallScore: 4.5,
+    reviewCount: 1,
+    signatureDish: 'Cơm Tấm Sườn Bì Chả Trứng · 35k',
     menuItems: [
-      { name: 'Cơm 2 món mặn + rau + canh', price: 22000 },
-      { name: 'Cơm 3 món tự chọn', price: 25000, note: 'Thêm cơm miễn phí' },
-      { name: 'Cơm sườn nướng + trứng ốp', price: 30000 },
+      { name: 'Cơm tấm sườn cốt lết nướng', price: 32000 },
+      { name: 'Cơm tấm sườn bì chả trứng ốp', price: 40000, note: 'Suất đầy đủ kèm canh' },
+      { name: 'Cơm đùi gà chiên nước mắm', price: 35000 },
     ],
     peakHours: {
       break_0910: 'Vắng khách',
       lunch_1130: 'Quá tải',
       evening_1730: 'Đông vừa',
     },
+    imageUrl: '/assets/food/com_tam.jpg',
     isSponsoredCombo: true,
-    comboText: 'Combo KTX: Cơm 3 món + canh chua + trà đá 24.000đ',
+    comboText: 'Combo KTX VYA: Cơm tấm sườn + trà đá chỉ 32.000đ',
   },
   {
-    id: 'noren-ramen-chua-lang',
-    name: 'Noren Ramen Chùa Láng',
+    id: 'noren-ramen',
+    name: 'Noren Ramen',
     category: 'Mì & Quán ngồi',
-    address: '84 Chùa Láng (gần cổng FTU)',
-    areaZone: 'Mặt đường Chùa Láng',
+    address: 'Số 22 Ngõ 59 Chùa Láng',
+    areaZone: 'Ngõ 59 - Gần KTX VYA',
+    openingHours: '10:00 – 14:00 · 17:00 – 22:00',
+    focusNote: 'Mì Ramen Nhật hầm xương giá sinh viên, điều hòa ngồi nhóm',
     priceMin: 39000,
     priceMax: 65000,
-    walkMinutes: { FTU: 2, DAV: 3, VYA: 6 },
-    lat: 21.02305,
-    lng: 105.80615,
-    mapX: 41,
-    mapY: 34,
+    walkMinutes: { FTU: 6, DAV: 4, VYA: 2 },
+    lat: 21.02218,
+    lng: 105.80892,
+    mapX: 72,
+    mapY: 22,
     hasAC: true,
     isFastTakeaway: false,
     hygieneScore: 4.8,
-    speedScore: 4.0,
+    speedScore: 4.1,
     overallScore: 4.7,
-    reviewCount: 2,
-    signatureDish: 'Tonkotsu Ramen sinh viên · 45k',
+    reviewCount: 1,
+    signatureDish: 'Tonkotsu Ramen Trứng Lòng Đào · 49k',
     menuItems: [
       { name: 'Shoyu Ramen cơ bản', price: 39000 },
       { name: 'Tonkotsu Ramen trứng lòng đào', price: 49000, note: 'Điều hòa mát, sạch sẽ' },
@@ -399,29 +520,32 @@ export const SEED_EATERIES: Eatery[] = [
       lunch_1130: 'Đông vừa',
       evening_1730: 'Quá tải',
     },
+    imageUrl: '/assets/food/tonkotsu_ramen.jpg',
   },
   {
     id: 'hong-tra-ngo-gia',
-    name: 'Hồng Trà Ngô Gia Chùa Láng',
+    name: 'Hồng Trà Ngô Gia',
     category: 'Chè & Đồ uống',
-    address: '108 Chùa Láng, Đống Đa',
+    address: 'Số 195 Phố Chùa Láng',
     areaZone: 'Mặt đường Chùa Láng',
+    openingHours: '08:30 – 22:30',
+    focusNote: 'Trà sữa & hồng trà bí đao Đài Loan size lớn giá dưới 28k',
     priceMin: 18000,
     priceMax: 28000,
-    walkMinutes: { FTU: 3, DAV: 4, VYA: 7 },
-    lat: 21.02311,
-    lng: 105.80589,
-    mapX: 37,
-    mapY: 66,
+    walkMinutes: { FTU: 2, DAV: 5, VYA: 8 },
+    lat: 21.02355,
+    lng: 105.80385,
+    mapX: 14,
+    mapY: 44,
     hasAC: true,
     isFastTakeaway: true,
     hygieneScore: 4.7,
     speedScore: 4.6,
     overallScore: 4.6,
-    reviewCount: 2,
-    signatureDish: 'Hồng trà bí đao size L · 20k',
+    reviewCount: 1,
+    signatureDish: 'Hồng Trà Bí Đao / Trà Sữa Trân Châu · 20k',
     menuItems: [
-      { name: 'Hồng trà bí đao / Đài Loan', price: 18000 },
+      { name: 'Hồng trà bí đao / Đài Loan size L', price: 18000 },
       { name: 'Trà sữa trân châu đường đen', price: 25000 },
       { name: 'Trà ô long kem cheese', price: 28000 },
     ],
@@ -430,75 +554,84 @@ export const SEED_EATERIES: Eatery[] = [
       lunch_1130: 'Đông vừa',
       evening_1730: 'Quá tải',
     },
+    imageUrl: '/assets/food/pearl_milk_tea.jpg',
   },
   {
-    id: 'banh-beo-cafe-dav',
-    name: 'Bánh Bèo & Cà Phê Sáng DAV',
+    id: 'banh-bot-loc-co-thuong',
+    name: 'Bánh Bột Lọc & Bánh Bèo Cô Thương',
     category: 'Bánh mì & Ăn nhanh',
-    address: 'Đối diện cổng Học viện Ngoại giao',
-    areaZone: 'Cổng & Cạnh DAV',
-    priceMin: 18000,
-    priceMax: 28000,
-    walkMinutes: { FTU: 4, DAV: 1, VYA: 4 },
-    lat: 21.02252,
-    lng: 105.80778,
-    mapX: 59,
-    mapY: 61,
+    address: 'Ngõ 185 Chùa Láng',
+    areaZone: 'Mặt đường Chùa Láng',
+    openingHours: '14:00 – 20:30',
+    focusNote: 'Đĩa bánh bột lọc nhân tôm thịt & bánh bèo Huế ăn xế chiều',
+    priceMin: 20000,
+    priceMax: 35000,
+    walkMinutes: { FTU: 3, DAV: 6, VYA: 9 },
+    lat: 21.02375,
+    lng: 105.80425,
+    mapX: 17,
+    mapY: 32,
     hasAC: false,
     isFastTakeaway: true,
-    hygieneScore: 4.2,
-    speedScore: 4.8,
-    overallScore: 4.3,
+    hygieneScore: 4.3,
+    speedScore: 4.7,
+    overallScore: 4.4,
     reviewCount: 1,
-    signatureDish: 'Hộp bánh bèo + cà phê sữa · 25k',
+    signatureDish: 'Đĩa Thập Cẩm Bột Lọc & Bánh Bèo · 25k',
     menuItems: [
-      { name: 'Bánh bèo hộp mang đi', price: 18000, note: 'Đóng hộp sẵn, không lo trễ giờ' },
-      { name: 'Cà phê sữa đá mang đi', price: 18000 },
-      { name: 'Combo sáng Bánh bèo + Cà phê', price: 28000 },
+      { name: 'Bánh bột lọc lá nhân tôm thịt (10 cái)', price: 25000, note: 'Nước mắm ớt vừa miệng' },
+      { name: 'Bánh bèo chén nhân tôm cháy', price: 25000 },
+      { name: 'Đĩa trộn bột lọc + nậm + chả', price: 35000 },
     ],
     peakHours: {
-      break_0910: 'Đông vừa',
+      break_0910: 'Vắng khách',
       lunch_1130: 'Vắng khách',
-      evening_1730: 'Vắng khách',
+      evening_1730: 'Đông vừa',
     },
+    imageUrl: '/assets/food/banh_bot_loc.jpg',
   },
   {
-    id: 'tacos-tra-chanh-vya',
-    name: 'Tacos & Trà Chanh Cổng VYA',
+    id: 'tacos-mam',
+    name: 'Tacos Măm',
     category: 'Bánh mì & Ăn nhanh',
-    address: 'Cổng Học viện Thanh thiếu niên Việt Nam',
+    address: 'Số 27 Phố Chùa Láng',
     areaZone: 'Ngõ 59 - Gần KTX VYA',
-    priceMin: 20000,
-    priceMax: 30000,
-    walkMinutes: { FTU: 7, DAV: 4, VYA: 1 },
-    lat: 21.02165,
-    lng: 105.80925,
-    mapX: 83,
-    mapY: 47,
+    openingHours: '07:30 – 21:45',
+    focusNote: 'Tacos vỏ giòn nhân bò gà phô mai nướng nhanh ăn giữa tiết',
+    priceMin: 22000,
+    priceMax: 35000,
+    walkMinutes: { FTU: 6, DAV: 3, VYA: 1 },
+    lat: 21.02192,
+    lng: 105.80915,
+    mapX: 78,
+    mapY: 51,
     hasAC: false,
     isFastTakeaway: true,
-    hygieneScore: 4.1,
-    speedScore: 4.7,
-    overallScore: 4.2,
+    hygieneScore: 4.4,
+    speedScore: 4.8,
+    overallScore: 4.5,
     reviewCount: 1,
-    signatureDish: 'Tacos gà giòn + trà chanh · 25k',
+    signatureDish: 'Tacos Bò Phô Mai Sốt Cay · 25k',
     menuItems: [
-      { name: 'Tacos bò bằm phô mai', price: 25000 },
-      { name: 'Tacos gà nướng', price: 20000 },
-      { name: 'Trà chanh nha đam', price: 12000 },
+      { name: 'Tacos gà nướng phô mai', price: 22000 },
+      { name: 'Tacos bò bằm sốt Mexico', price: 25000, note: 'Làm nóng trong 3 phút' },
+      { name: 'Burrito gà giòn cỡ lớn', price: 35000 },
     ],
     peakHours: {
       break_0910: 'Vắng khách',
       lunch_1130: 'Đông vừa',
       evening_1730: 'Đông vừa',
     },
+    imageUrl: '/assets/food/tacos_real.jpg',
   },
   {
     id: 'banh-ngot-canh-phai-ftu',
-    name: 'Tiệm Bánh Mì & Bánh Ngọt Tay Phải FTU',
+    name: 'Quán Bánh Mì Kẹp Tay Phải FTU',
     category: 'Bánh mì & Ăn nhanh',
     address: 'Sát cổng trường bên tay phải FTU',
     areaZone: 'Ngõ 91 - Cạnh FTU',
+    openingHours: '06:30 – 19:00',
+    focusNote: 'Cảnh báo khảo sát sinh viên về vệ sinh an toàn thực phẩm',
     priceMin: 15000,
     priceMax: 25000,
     walkMinutes: { FTU: 1, DAV: 5, VYA: 8 },
@@ -511,8 +644,8 @@ export const SEED_EATERIES: Eatery[] = [
     hygieneScore: 2.1,
     speedScore: 4.3,
     overallScore: 2.4,
-    reviewCount: 2,
-    signatureDish: 'Bánh mì kẹp / Bánh ngọt · 18k',
+    reviewCount: 1,
+    signatureDish: 'Bánh Mì Kẹp / Bánh Ngọt · 18k',
     menuItems: [
       { name: 'Bánh mì kẹp thập cẩm', price: 18000 },
       { name: 'Bánh ngọt kem bơ', price: 15000 },
@@ -522,6 +655,7 @@ export const SEED_EATERIES: Eatery[] = [
       lunch_1130: 'Vắng khách',
       evening_1730: 'Vắng khách',
     },
+    imageUrl: '/assets/food/banh_mi.jpg',
     hasWarningAlert: true,
     warningNote: 'Nhiều sinh viên khảo sát phản ánh bị đau bụng sau khi ăn bánh mì & bánh ngọt tại đây.',
   },
@@ -539,8 +673,8 @@ export const SEED_REVIEWS: ReviewItem[] = [
     speedRating: 5,
     overallRating: 5,
     confirmedAC: false,
-    recommendedDish: 'Xôi thịt kho tàu + trứng',
-    comment: 'Quán ruột của mình luôn. Xôi nóng dẻo, giá sinh viên cực ổn, lấy mang về KTX hay ăn sáng trước ca học rất nhanh.',
+    recommendedDish: 'Xôi Ruốc Hành + Xôi Gà Xé Bơ Tỏi',
+    comment: 'Quán ruột của mình ở ngõ 59. Xôi nóng dẻo, mở muộn tới tối, lấy mang về KTX hay ăn trước ca học rất nhanh.',
     isWarning: false,
     helpfulCount: 18,
     createdAtText: '2 ngày trước',
@@ -548,17 +682,17 @@ export const SEED_REVIEWS: ReviewItem[] = [
   },
   {
     id: 'seed-rev-2',
-    eateryId: 'banh-canh-ghe-91',
+    eateryId: 'bep-nha-dua',
     authorUid: 'seed-user-2',
     authorName: 'Nguyễn Minh Anh',
     campus: 'FTU',
     isStudentVerified: true,
     hygieneRating: 4,
     speedRating: 4,
-    overallRating: 4,
-    confirmedAC: false,
+    overallRating: 5,
+    confirmedAC: true,
     recommendedDish: 'Bánh canh ghẹ đầy đủ',
-    comment: 'Hôm nào nghỉ giữa 2 ca chỉ có 15 phút là mình tạt ngay vào ngõ 91 ăn quán này. Tiện và no nhưng trưa hơi nóng vì không có điều hòa.',
+    comment: 'Ngay đầu ngõ 91 cạnh FTU, có điều hòa ngồi trưa rất dễ chịu. Bát bánh canh sợi dai, nước dùng đậm vị cua.',
     isWarning: false,
     helpfulCount: 11,
     createdAtText: '3 ngày trước',
@@ -566,7 +700,7 @@ export const SEED_REVIEWS: ReviewItem[] = [
   },
   {
     id: 'seed-rev-3',
-    eateryId: 'bun-cha-ngo-ftu',
+    eateryId: 'bun-cha-ba-dung',
     authorUid: 'seed-user-3',
     authorName: 'Nguyễn Quỳnh Phương',
     campus: 'FTU',
@@ -575,8 +709,8 @@ export const SEED_REVIEWS: ReviewItem[] = [
     speedRating: 4,
     overallRating: 5,
     confirmedAC: false,
-    recommendedDish: 'Bún chả suất sinh viên 25k',
-    comment: 'Quán bé bé bên tay phải ngõ gần FTU nhất nhưng ngon, rẻ và nhiều thịt chả. Đi 11h30 hơi đông nên tranh thủ ra sớm một chút.',
+    recommendedDish: 'Bún chả suất thường + nem',
+    comment: 'Chả nướng than thơm, nước chấm pha vừa miệng. Trưa 11h30 rất đông sinh viên nên tranh thủ đi sớm một chút.',
     isWarning: false,
     helpfulCount: 24,
     createdAtText: '4 ngày trước',
@@ -584,7 +718,7 @@ export const SEED_REVIEWS: ReviewItem[] = [
   },
   {
     id: 'seed-rev-4',
-    eateryId: 'bun-rieu-canh-dav',
+    eateryId: 'bun-rieu-bong',
     authorUid: 'seed-user-4',
     authorName: 'Trần Khánh Linh',
     campus: 'DAV',
@@ -593,8 +727,8 @@ export const SEED_REVIEWS: ReviewItem[] = [
     speedRating: 5,
     overallRating: 5,
     confirmedAC: true,
-    recommendedDish: 'Bún riêu bò đậu',
-    comment: 'Đi bộ từ cổng DAV chỉ mất 2 phút, có điều hòa ngồi mát hẳn so với mấy quán vỉa hè. Giá niêm yết rõ ràng không lo bị đắt.',
+    recommendedDish: 'Tô Bông Trộn đặc biệt',
+    comment: 'Đi bộ từ cổng DAV chưa tới 2 phút, có điều hòa mát, bún riêu trộn topping rất đầy đặn và sạch sẽ.',
     isWarning: false,
     helpfulCount: 15,
     createdAtText: '1 ngày trước',
@@ -602,7 +736,7 @@ export const SEED_REVIEWS: ReviewItem[] = [
   },
   {
     id: 'seed-rev-5',
-    eateryId: 'che-xoan-chua-lang',
+    eateryId: 'che-xoan',
     authorUid: 'seed-user-5',
     authorName: 'Đỗ Thị Phương Lam',
     campus: 'FTU',
@@ -611,8 +745,8 @@ export const SEED_REVIEWS: ReviewItem[] = [
     speedRating: 4,
     overallRating: 5,
     confirmedAC: true,
-    recommendedDish: 'Chè thập cẩm cốt dừa',
-    comment: 'Chè Xoan bát siêu to ngon mà giá ổn áp cho sinh viên, ngồi điều hòa tránh nóng trưa cực thích.',
+    recommendedDish: 'Chè khúc bạch & Chè thập cẩm',
+    comment: 'Chè Xoan 111 Chùa Láng bát siêu đầy, khúc bạch dẻo thơm, ngồi điều hòa tránh nóng trưa cực thích.',
     isWarning: false,
     helpfulCount: 13,
     createdAtText: '5 ngày trước',
@@ -620,17 +754,17 @@ export const SEED_REVIEWS: ReviewItem[] = [
   },
   {
     id: 'seed-rev-6',
-    eateryId: 'com-binh-dan-ngo-59',
+    eateryId: 'com-tam-sai-thanh-1989',
     authorUid: 'seed-user-6',
     authorName: 'Nguyễn Thảo Anh',
     campus: 'VYA',
     isStudentVerified: true,
     hygieneRating: 4,
     speedRating: 5,
-    overallRating: 4,
+    overallRating: 5,
     confirmedAC: true,
-    recommendedDish: 'Cơm 3 món tự chọn',
-    comment: 'Mấy quán cơm trong ngõ 59 quanh KTX Học viện Thanh thiếu niên giá bình dân dưới 25k mà ăn khá ổn, không gian sạch sẽ.',
+    recommendedDish: 'Cơm tấm sườn bì chả',
+    comment: 'Trong ngõ 59 ngay gần KTX VYA, sườn nướng mềm thơm, cơm tấm tơi kèm nước mắm pha rất hợp khẩu vị.',
     isWarning: false,
     helpfulCount: 9,
     createdAtText: '3 ngày trước',
@@ -638,7 +772,7 @@ export const SEED_REVIEWS: ReviewItem[] = [
   },
   {
     id: 'seed-rev-7',
-    eateryId: 'noren-ramen-chua-lang',
+    eateryId: 'noren-ramen',
     authorUid: 'seed-user-7',
     authorName: 'Đoàn Gia Hưng',
     campus: 'FTU',
@@ -647,8 +781,8 @@ export const SEED_REVIEWS: ReviewItem[] = [
     speedRating: 4,
     overallRating: 5,
     confirmedAC: true,
-    recommendedDish: 'Tonkotsu Ramen',
-    comment: 'Hôm nào rủng rỉnh hoặc đi theo nhóm muốn ngồi điều hòa mát thì Noren Ramen gần FTU ngon phết, sạch sẽ.',
+    recommendedDish: 'Tonkotsu Ramen trứng lòng đào',
+    comment: 'Đi theo nhóm muốn ngồi điều hòa mát trong ngõ 59 thì Noren Ramen cực ổn, nước dùng béo vừa và giá mềm.',
     isWarning: false,
     helpfulCount: 7,
     createdAtText: '6 ngày trước',

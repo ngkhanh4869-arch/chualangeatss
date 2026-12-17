@@ -38,13 +38,13 @@ export const Navbar: React.FC<NavbarProps> = ({
           <span className="w-8 h-8 rounded-lg bg-[#EE3E2B] flex items-center justify-center shrink-0 overflow-hidden">
             <img
               src="/assets/aistudio/Untitled207_20261020082225_04b94a7e.PNG"
-              alt="Logo LángFood"
+              alt="Logo ChuaLangEats"
               referrerPolicy="no-referrer"
               className="w-6 h-6 object-contain"
             />
           </span>
           <span className="font-display text-lg font-extrabold tracking-tight text-[#1C1917] whitespace-nowrap shrink-0">
-            LángFood
+            ChuaLangEats
           </span>
         </button>
 

@@ -14,12 +14,13 @@ import {
   CampusId,
   Eatery,
   EateryCategory,
-  getCurrentDefaultTimeSlot,
+  formatDeviceClock,
+  getDefaultPeriodHour,
+  getEateryBusynessAtHour,
   getGoogleMapsWalkingUrl,
   ReviewItem,
   SEED_EATERIES,
   SEED_REVIEWS,
-  TimeSlotId,
 } from './data/chuaLangData';
 import {
   subscribeCommunityEateries,
@@ -60,7 +61,8 @@ export default function App() {
 
   // Explorer filters & selection
   const [activeCampus, setActiveCampus] = useState<CampusId>('FTU');
-  const [activeTimeSlot, setActiveTimeSlot] = useState<TimeSlotId>(getCurrentDefaultTimeSlot);
+  const [deviceNow, setDeviceNow] = useState<Date>(() => new Date());
+  const [selectedHour, setSelectedHour] = useState<number>(() => getDefaultPeriodHour(new Date()));
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<'Tất cả' | EateryCategory>('Tất cả');
   const [filterUnder25k, setFilterUnder25k] = useState<boolean>(false);
@@ -70,6 +72,17 @@ export default function App() {
   const [filterFastTakeaway, setFilterFastTakeaway] = useState<boolean>(false);
   const [filterQuietNow, setFilterQuietNow] = useState<boolean>(false);
   const [sortBy, setSortBy] = useState<SortOption>('nearest');
+
+  // Keep live phone clock synced (no API key required)
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setDeviceNow(new Date());
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const deviceDefaultHour = getDefaultPeriodHour(deviceNow);
+  const deviceClockText = formatDeviceClock(deviceNow);
 
   // Active modals & selected eatery
   const [activeSection, setActiveSection] = useState<NavSection>('explore');
@@ -168,7 +181,10 @@ export default function App() {
       if (filterAC && !e.hasAC) return false;
       if (filterHygiene4 && e.hygieneScore < 4.0) return false;
       if (filterFastTakeaway && !e.isFastTakeaway) return false;
-      if (filterQuietNow && e.peakHours[activeTimeSlot] === 'Quá tải') return false;
+      if (filterQuietNow) {
+        const busy = getEateryBusynessAtHour(e, selectedHour);
+        if (busy === 'Quá tải' || busy === 'Đóng cửa') return false;
+      }
 
       if (q) {
         const hay = `${e.name} ${e.address} ${e.areaZone} ${e.signatureDish} ${e.category} ${e.menuItems
@@ -195,7 +211,7 @@ export default function App() {
     filterFastTakeaway,
     filterQuietNow,
     activeCampus,
-    activeTimeSlot,
+    selectedHour,
     sortBy,
   ]);
 
@@ -514,7 +530,7 @@ export default function App() {
                     key={eatery.id}
                     eatery={eatery}
                     activeCampus={activeCampus}
-                    activeTimeSlot={activeTimeSlot}
+                    selectedHour={selectedHour}
                     isSelected={selectedMapEateryId === eatery.id}
                     isBookmarked={bookmarkedSet.has(eatery.id)}
                     onSelect={(e) => setSelectedMapEateryId(e.id)}
@@ -531,8 +547,10 @@ export default function App() {
             <ChuaLangMap
               eateries={filteredEateries}
               activeCampus={activeCampus}
-              activeTimeSlot={activeTimeSlot}
-              onTimeSlotChange={setActiveTimeSlot}
+              selectedHour={selectedHour}
+              deviceDefaultHour={deviceDefaultHour}
+              deviceClockText={deviceClockText}
+              onHourChange={setSelectedHour}
               selectedEateryId={selectedMapEateryId}
               onSelectEatery={(e) => setSelectedMapEateryId(e.id)}
               onOpenDetail={(e) => setDetailEateryId(e.id)}
@@ -545,7 +563,7 @@ export default function App() {
       <footer className="border-t border-[#E5DFD7] bg-white mt-8">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#57534E]">
           <div>
-            LángFood · Bản đồ ăn uống sinh viên Chùa Láng (FTU · DAV · VYA)
+            ChuaLangEats · Bản đồ ăn uống sinh viên Chùa Láng (FTU · DAV · VYA)
           </div>
           <div className="flex items-center gap-4">
             <button
@@ -571,6 +589,7 @@ export default function App() {
         <EateryDetailModal
           eatery={detailEatery}
           activeCampus={activeCampus}
+          selectedHour={selectedHour}
           reviews={detailReviews}
           votedReviewIds={votedReviewIds}
           isBookmarked={bookmarkedSet.has(detailEatery.id)}
@@ -585,7 +604,7 @@ export default function App() {
         <DecideForMeModal
           eateries={allEateries}
           activeCampus={activeCampus}
-          activeTimeSlot={activeTimeSlot}
+          selectedHour={selectedHour}
           onClose={() => setActiveSection('explore')}
           onOpenDetail={(e) => {
             setSelectedMapEateryId(e.id);

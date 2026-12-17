@@ -18,15 +18,18 @@ import {
   CampusId,
   Eatery,
   formatPriceVnd,
+  getEateryBusynessAtHour,
   getGoogleMapsWalkingUrl,
+  getPeriodForHour,
+  HOUR_PERIODS,
   ReviewItem,
-  TIME_SLOTS,
 } from '../data/chuaLangData';
 import { createReview, isStudentEduEmail, toggleHelpfulVote } from '../services/langFoodService';
 
 interface EateryDetailModalProps {
   eatery: Eatery;
   activeCampus: CampusId;
+  selectedHour: number;
   reviews: ReviewItem[];
   votedReviewIds: Set<string>;
   isBookmarked: boolean;
@@ -39,6 +42,7 @@ interface EateryDetailModalProps {
 export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
   eatery,
   activeCampus,
+  selectedHour,
   reviews,
   votedReviewIds,
   isBookmarked,
@@ -134,7 +138,7 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
         {/* Sticky Modal Header */}
         <div className="px-5 py-4 border-b border-[#E5DFD7] flex items-start justify-between gap-4 bg-[#FAF8F5]">
           <div className="min-w-0">
-            <div className="text-xs text-[#57534E] flex flex-wrap items-center gap-1.5">
+            <div className="font-mono text-[11px] uppercase tracking-wider text-[#57534E] flex flex-wrap items-center gap-1.5">
               <span>{eatery.areaZone}</span>
               <span aria-hidden="true">·</span>
               <span>{eatery.category}</span>
@@ -145,11 +149,19 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
             </div>
             <h2
               id="eatery-detail-title"
-              className="font-display text-xl sm:text-2xl font-bold text-[#1C1917] mt-0.5"
+              className="font-display text-xl sm:text-2xl font-extrabold text-[#1C1917] mt-0.5"
             >
               {eatery.name}
             </h2>
-            <p className="text-xs text-[#57534E] mt-0.5">{eatery.address}</p>
+            <p className="text-xs text-[#57534E] mt-0.5">
+              {eatery.address}
+              {eatery.openingHours ? ` · Mở cửa: ${eatery.openingHours}` : ''}
+            </p>
+            {eatery.focusNote && (
+              <p className="text-xs text-[#1C1917] font-medium mt-1">
+                Trọng tâm: {eatery.focusNote}
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <button
@@ -267,30 +279,47 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
               </div>
             </div>
 
-            {/* Peak Hours */}
+            {/* Peak Hours — Full Scrollable Day Schedule */}
             <div>
               <h3 className="font-display text-base font-bold text-[#1C1917] mb-3">
-                Mức độ đông theo giờ học
+                Mức độ đông theo khung giờ (06:00 – 23:00)
               </h3>
-              <div className="border border-[#E5DFD7] rounded-xl divide-y divide-[#F2EEE9]">
-                {TIME_SLOTS.map((slot) => {
-                  const status = eatery.peakHours[slot.id];
+              <div className="border border-[#E5DFD7] rounded-xl divide-y divide-[#F2EEE9] max-h-60 overflow-y-auto">
+                {HOUR_PERIODS.map((period) => {
+                  const status = getEateryBusynessAtHour(eatery, period.hour);
+                  const isActiveHour = period.hour === selectedHour;
                   const statusColor =
                     status === 'Vắng khách'
                       ? 'text-[#15803D]'
                       : status === 'Đông vừa'
                       ? 'text-[#B45309]'
-                      : 'text-[#B91C1C]';
+                      : status === 'Quá tải'
+                      ? 'text-[#B91C1C]'
+                      : 'text-[#78716C]';
                   return (
-                    <div key={slot.id} className="px-3.5 py-2.5 flex items-center justify-between gap-3">
-                      <span className="text-sm text-[#57534E]">{slot.label}</span>
-                      <span className={`text-xs font-semibold ${statusColor}`}>{status}</span>
+                    <div
+                      key={period.hour}
+                      className={`px-3.5 py-2 flex items-center justify-between gap-3 ${
+                        isActiveHour ? 'bg-[#EE3E2B]/8' : ''
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <span className="font-mono text-xs font-semibold text-[#1C1917] tabular-nums">
+                          {period.rangeLabel}
+                        </span>
+                        <span className="text-[11px] text-[#57534E] ml-2">
+                          {period.contextLabel}
+                        </span>
+                      </div>
+                      <span className={`text-xs font-semibold shrink-0 ${statusColor}`}>
+                        {status}
+                      </span>
                     </div>
                   );
                 })}
               </div>
               <p className="text-[11px] text-[#57534E] mt-2">
-                Khoảng giá tham khảo: {formatPriceVnd(eatery.priceMin)}–{formatPriceVnd(eatery.priceMax)} / suất
+                Khoảng giá tham khảo: {formatPriceVnd(eatery.priceMin)}–{formatPriceVnd(eatery.priceMax)} / suất · Món đặc trưng: <span className="font-semibold text-[#1C1917]">{eatery.signatureDish}</span>
               </p>
             </div>
           </div>

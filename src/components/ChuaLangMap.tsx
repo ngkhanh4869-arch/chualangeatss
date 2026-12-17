@@ -1,11 +1,12 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ChevronDown,
   Clock,
   ExternalLink,
   Navigation,
+  RotateCcw,
   Snowflake,
-  Sparkles,
   Users,
 } from 'lucide-react';
 import {
@@ -14,69 +15,172 @@ import {
   CampusId,
   Eatery,
   formatPriceVnd,
+  getEateryBusynessAtHour,
   getGoogleMapsWalkingUrl,
-  TIME_SLOTS,
-  TimeSlotId,
+  getPeriodForHour,
+  HOUR_PERIODS,
 } from '../data/chuaLangData';
 
 interface ChuaLangMapProps {
   eateries: Eatery[];
   activeCampus: CampusId;
-  activeTimeSlot: TimeSlotId;
-  onTimeSlotChange: (slot: TimeSlotId) => void;
+  selectedHour: number;
+  deviceDefaultHour: number;
+  deviceClockText: string;
+  onHourChange: (hour: number) => void;
   selectedEateryId: string | null;
   onSelectEatery: (eatery: Eatery) => void;
   onOpenDetail: (eatery: Eatery) => void;
 }
 
-function getBusyColor(level: BusyLevel): { text: string; bg: string; dot: string } {
+function getBusyColor(level: BusyLevel): { text: string; bg: string } {
   if (level === 'Vắng khách') {
-    return { text: 'text-[#15803D]', bg: 'bg-[#15803D]/10', dot: '#15803D' };
+    return { text: 'text-[#15803D]', bg: 'bg-[#15803D]/10' };
   }
   if (level === 'Đông vừa') {
-    return { text: 'text-[#B45309]', bg: 'bg-[#B45309]/10', dot: '#B45309' };
+    return { text: 'text-[#B45309]', bg: 'bg-[#B45309]/10' };
   }
-  return { text: 'text-[#B91C1C]', bg: 'bg-[#B91C1C]/10', dot: '#B91C1C' };
+  if (level === 'Quá tải') {
+    return { text: 'text-[#B91C1C]', bg: 'bg-[#B91C1C]/10' };
+  }
+  return { text: 'text-[#57534E]', bg: 'bg-[#EAE4DC]' };
 }
 
 export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
   eateries,
   activeCampus,
-  activeTimeSlot,
-  onTimeSlotChange,
+  selectedHour,
+  deviceDefaultHour,
+  deviceClockText,
+  onHourChange,
   selectedEateryId,
   onSelectEatery,
   onOpenDetail,
 }) => {
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const activeOptionRef = useRef<HTMLButtonElement>(null);
+
   const campus = CAMPUSES[activeCampus];
   const selectedEatery =
     eateries.find((e) => e.id === selectedEateryId) || eateries[0] || null;
+  const activePeriod = getPeriodForHour(selectedHour);
+  const isViewingLivePhoneHour = selectedHour === deviceDefaultHour;
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
+
+  useEffect(() => {
+    if (dropdownOpen && activeOptionRef.current) {
+      activeOptionRef.current.scrollIntoView({ block: 'nearest' });
+    }
+  }, [dropdownOpen]);
 
   return (
     <div className="bg-white border border-[#E5DFD7] rounded-xl overflow-hidden flex flex-col">
-      {/* Map Toolbar: Time-of-day busyness selector */}
-      <div className="px-4 py-3 border-b border-[#E5DFD7] flex flex-wrap items-center justify-between gap-3 bg-[#FAF8F5]">
-        <div className="flex items-center gap-2">
+      {/* Map Toolbar: Real-time Device Clock + Scrollable Period Selector */}
+      <div className="px-4 py-3 border-b border-[#E5DFD7] flex flex-wrap items-center justify-between gap-2.5 bg-[#FAF8F5]">
+        <div className="flex items-center gap-2 min-w-0">
           <Navigation className="w-4 h-4 text-[#EE3E2B] shrink-0" />
-          <span className="text-xs sm:text-sm font-semibold text-[#1C1917]">
-            Bản đồ Chùa Láng từ {campus.shortName}
+          <span className="text-xs sm:text-sm font-semibold text-[#1C1917] truncate">
+            Bản đồ từ {campus.shortName}
           </span>
         </div>
-        <div className="flex items-center gap-1 bg-[#EAE4DC] p-0.5 rounded-lg">
-          {TIME_SLOTS.map((slot) => (
+
+        <div className="flex items-center gap-2 flex-wrap">
+          {/* Device Real-Time Clock Sync */}
+          {!isViewingLivePhoneHour && (
             <button
-              key={slot.id}
               type="button"
-              onClick={() => onTimeSlotChange(slot.id)}
-              className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                activeTimeSlot === slot.id
-                  ? 'bg-white text-[#1C1917] shadow-xs font-semibold'
-                  : 'text-[#57534E] hover:text-[#1C1917]'
-              }`}
+              onClick={() => onHourChange(deviceDefaultHour)}
+              title="Quay về đúng giờ trên máy của bạn"
+              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#EE3E2B] bg-[#EE3E2B]/10 rounded-lg hover:bg-[#EE3E2B]/15 transition-colors cursor-pointer"
             >
-              {slot.shortLabel}
+              <RotateCcw className="w-3 h-3" />
+              <span>Giờ máy ({deviceClockText})</span>
             </button>
-          ))}
+          )}
+
+          {/* Scrollable Time Period Dropdown (06:00 – 23:00+) */}
+          <div className="relative" ref={dropdownRef}>
+            <button
+              type="button"
+              onClick={() => setDropdownOpen((o) => !o)}
+              aria-haspopup="listbox"
+              aria-expanded={dropdownOpen}
+              className="inline-flex items-center gap-2 px-3 py-1.5 bg-white border border-[#D6CFC4] rounded-lg text-xs font-medium text-[#1C1917] hover:border-[#EE3E2B] transition-colors cursor-pointer"
+            >
+              <Clock className="w-3.5 h-3.5 text-[#EE3E2B] shrink-0" />
+              <span className="font-mono font-semibold tabular-nums">
+                {activePeriod.rangeLabel}
+              </span>
+              {isViewingLivePhoneHour && (
+                <span className="text-[11px] text-[#15803D] font-semibold">
+                  · Hiện tại ({deviceClockText})
+                </span>
+              )}
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-[#57534E] transition-transform ${
+                  dropdownOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {dropdownOpen && (
+              <div
+                role="listbox"
+                aria-label="Chọn khung giờ kiểm tra độ đông"
+                className="absolute right-0 mt-1.5 w-68 max-h-64 overflow-y-auto bg-white border border-[#E5DFD7] rounded-xl shadow-lg z-40 py-1 divide-y divide-[#F5F2EC]"
+              >
+                <div className="px-3 py-1.5 text-[11px] text-[#57534E] bg-[#FAF8F5] sticky top-0 border-b border-[#E5DFD7]">
+                  Giờ máy của bạn: <span className="font-mono font-bold text-[#1C1917]">{deviceClockText}</span>
+                </div>
+                {HOUR_PERIODS.map((period) => {
+                  const isCurrentSelected = period.hour === selectedHour;
+                  const isLivePhoneSlot = period.hour === deviceDefaultHour;
+                  return (
+                    <button
+                      key={period.hour}
+                      ref={isCurrentSelected ? activeOptionRef : undefined}
+                      type="button"
+                      role="option"
+                      aria-selected={isCurrentSelected}
+                      onClick={() => {
+                        onHourChange(period.hour);
+                        setDropdownOpen(false);
+                      }}
+                      className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer ${
+                        isCurrentSelected
+                          ? 'bg-[#EE3E2B]/10 text-[#EE3E2B] font-semibold'
+                          : 'text-[#1C1917] hover:bg-[#FAF8F5]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-mono font-semibold tabular-nums">
+                          {period.rangeLabel}
+                        </div>
+                        <div className="text-[11px] text-[#57534E] truncate">
+                          {period.contextLabel}
+                        </div>
+                      </div>
+                      {isLivePhoneSlot && (
+                        <span className="text-[10px] font-semibold text-[#15803D] shrink-0">
+                          Hiện tại
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -88,7 +192,6 @@ export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
           className="absolute inset-0 w-full h-full"
           aria-hidden="true"
         >
-          {/* City block background */}
           <rect x="0" y="0" width="100" height="100" fill="#F5F2EC" />
 
           {/* Urban blocks */}
@@ -99,7 +202,6 @@ export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
           <rect x="42" y="57" width="30" height="35" rx="2" fill="#EDE8DF" />
           <rect x="76" y="62" width="18" height="30" rx="2" fill="#EDE8DF" />
 
-          {/* Chùa Láng Lake / Công viên nhỏ */}
           <ellipse cx="14" cy="76" rx="6" ry="9" fill="#DCE8EE" />
           <text x="14" y="77" textAnchor="middle" fontSize="2.3" fill="#547386" fontWeight="600">
             Hồ Láng
@@ -121,22 +223,11 @@ export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
             fill="none"
           />
 
-          {/* Nguyen Chi Thanh Ave (right edge) */}
-          <path
-            d="M 88 2 L 96 98"
-            stroke="#FFFFFF"
-            strokeWidth="4.5"
-            fill="none"
-          />
-
-          {/* Alley 91 (FTU) */}
+          <path d="M 88 2 L 96 98" stroke="#FFFFFF" strokeWidth="4.5" fill="none" />
           <path d="M 25 46 L 25 14" stroke="#FFFFFF" strokeWidth="2.8" fill="none" />
-          {/* Alley 69 (DAV) */}
           <path d="M 52 49 L 52 24" stroke="#FFFFFF" strokeWidth="2.5" fill="none" />
-          {/* Alley 59 (VYA / KTX) */}
           <path d="M 69 52 L 69 18" stroke="#FFFFFF" strokeWidth="2.8" fill="none" />
 
-          {/* Street labels */}
           <text
             x="47"
             y="49.2"
@@ -158,7 +249,6 @@ export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
             Nguyễn Chí Thanh
           </text>
 
-          {/* Walking distance radius rings centered at active campus gate */}
           <circle
             cx={campus.mapX}
             cy={campus.mapY}
@@ -208,7 +298,7 @@ export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
         {/* Eatery Pins */}
         {eateries.map((eatery) => {
           const isSelected = selectedEatery?.id === eatery.id;
-          const busy = eatery.peakHours[activeTimeSlot];
+          const busy = getEateryBusynessAtHour(eatery, selectedHour);
           const isWarning = Boolean(eatery.hasWarningAlert);
 
           return (
@@ -234,11 +324,13 @@ export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
                       ? 'bg-[#B91C1C] border-white text-white'
                       : isSelected
                       ? 'bg-[#EE3E2B] border-white text-white'
-                      : eatery.isSponsoredCombo
-                      ? 'bg-[#FFF3D6] border-[#EE3E2B] text-[#EE3E2B]'
+                      : busy === 'Đóng cửa'
+                      ? 'bg-[#E5DFD7] border-[#A8A095] text-[#57534E]'
                       : busy === 'Quá tải'
+                      ? 'bg-white border-[#B91C1C] text-[#B91C1C]'
+                      : busy === 'Đông vừa'
                       ? 'bg-white border-[#B45309] text-[#B45309]'
-                      : 'bg-white border-[#1C1917] text-[#1C1917]'
+                      : 'bg-white border-[#15803D] text-[#15803D]'
                   }`}
                 >
                   <span className="font-mono text-[10px] font-bold tabular-nums">
@@ -253,16 +345,20 @@ export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
         {/* Compact Map Legend (top-left) */}
         <div className="absolute top-3 left-3 z-10 bg-white/95 backdrop-blur-xs border border-[#E5DFD7] rounded-lg px-2.5 py-1.5 flex items-center gap-3 text-[11px] text-[#57534E]">
           <span className="inline-flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-[#1C1917]" />
-            Cổng trường
+            <span className="w-2 h-2 rounded-full bg-[#15803D]" />
+            Vắng
           </span>
           <span className="inline-flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-[#EE3E2B]" />
-            Đang chọn
+            <span className="w-2 h-2 rounded-full bg-[#B45309]" />
+            Đông vừa
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-[#B91C1C]" />
+            Quá tải
           </span>
           <span className="hidden sm:inline-flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full border border-[#EE3E2B] bg-[#FFF3D6]" />
-            Combo SV
+            <span className="w-2 h-2 rounded-full bg-[#A8A095]" />
+            Đóng cửa
           </span>
         </div>
       </div>
@@ -272,63 +368,46 @@ export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
         <div className="p-4 border-t border-[#E5DFD7] bg-white space-y-3">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <div className="text-xs text-[#57534E] flex items-center gap-1.5 flex-wrap">
-                <span>{selectedEatery.areaZone}</span>
-                <span aria-hidden="true">·</span>
-                <span className="tabular-nums font-medium text-[#1C1917]">
-                  Đi bộ {selectedEatery.walkMinutes[activeCampus]} phút từ {campus.shortName}
-                </span>
+              <div className="font-mono text-[11px] text-[#57534E] tabular-nums">
+                Đi bộ {selectedEatery.walkMinutes[activeCampus]}p từ {campus.shortName}
               </div>
-              <h3 className="font-display text-base font-bold text-[#1C1917] truncate mt-0.5">
+              <h3 className="font-display text-lg font-extrabold text-[#1C1917] truncate mt-0.5">
                 {selectedEatery.name}
               </h3>
             </div>
             <div className="text-right shrink-0">
-              <div className="font-mono text-sm font-bold text-[#1C1917] tabular-nums">
+              <div className="font-mono text-sm font-bold text-[#EE3E2B] tabular-nums">
                 {formatPriceVnd(selectedEatery.priceMin)}–{formatPriceVnd(selectedEatery.priceMax)}
               </div>
-              <div className="text-[11px] text-[#57534E] tabular-nums">
+              <div className="font-mono text-[11px] text-[#57534E] tabular-nums">
                 Vệ sinh {selectedEatery.hygieneScore.toFixed(1)}★
               </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
             {(() => {
-              const busy = selectedEatery.peakHours[activeTimeSlot];
+              const busy = getEateryBusynessAtHour(selectedEatery, selectedHour);
               const style = getBusyColor(busy);
               return (
                 <span
-                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md font-medium ${style.bg} ${style.text}`}
+                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md font-semibold ${style.bg} ${style.text}`}
                 >
                   <Users className="w-3.5 h-3.5" />
-                  {busy} lúc{' '}
-                  {TIME_SLOTS.find((t) => t.id === activeTimeSlot)?.shortLabel}
+                  {busy} lúc {activePeriod.rangeLabel}
                 </span>
               );
             })()}
             {selectedEatery.hasAC && (
-              <span className="inline-flex items-center gap-1 text-[#57534E]">
-                <Snowflake className="w-3.5 h-3.5 text-[#0284C7]" />
-                Có điều hòa
-              </span>
-            )}
-            {selectedEatery.isFastTakeaway && (
-              <span className="inline-flex items-center gap-1 text-[#57534E]">
-                <Clock className="w-3.5 h-3.5 text-[#15803D]" />
-                Mang đi nhanh
-              </span>
-            )}
-            {selectedEatery.isSponsoredCombo && (
-              <span className="inline-flex items-center gap-1 text-[#B45309] font-medium">
-                <Sparkles className="w-3.5 h-3.5" />
-                Có Combo SV
+              <span className="inline-flex items-center gap-1 text-[#0369A1] font-medium">
+                <Snowflake className="w-3.5 h-3.5" />
+                Điều hòa
               </span>
             )}
             {selectedEatery.hasWarningAlert && (
               <span className="inline-flex items-center gap-1 text-[#B91C1C] font-medium">
                 <AlertTriangle className="w-3.5 h-3.5" />
-                Có cảnh báo vệ sinh
+                Có cảnh báo
               </span>
             )}
           </div>
@@ -349,7 +428,7 @@ export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
               onClick={() => onOpenDetail(selectedEatery)}
               className="px-4 py-2 bg-[#F2EEE9] text-[#1C1917] text-xs sm:text-sm font-semibold rounded-lg hover:bg-[#E5DFD7] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Thực đơn & Review
+              Chi tiết & Thực đơn
             </button>
           </div>
         </div>

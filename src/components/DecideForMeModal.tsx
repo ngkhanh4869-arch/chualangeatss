@@ -11,14 +11,14 @@ import {
   CampusId,
   Eatery,
   formatPriceVnd,
+  getEateryBusynessAtHour,
   getGoogleMapsWalkingUrl,
-  TimeSlotId,
 } from '../data/chuaLangData';
 
 interface DecideForMeModalProps {
   eateries: Eatery[];
   activeCampus: CampusId;
-  activeTimeSlot: TimeSlotId;
+  selectedHour: number;
   onClose: () => void;
   onOpenDetail: (eatery: Eatery) => void;
 }
@@ -26,7 +26,7 @@ interface DecideForMeModalProps {
 export const DecideForMeModal: React.FC<DecideForMeModalProps> = ({
   eateries,
   activeCampus,
-  activeTimeSlot,
+  selectedHour,
   onClose,
   onOpenDetail,
 }) => {
@@ -39,13 +39,15 @@ export const DecideForMeModal: React.FC<DecideForMeModalProps> = ({
   const candidates = useMemo(() => {
     return eateries.filter((e) => {
       if (e.hasWarningAlert) return false;
+      const busy = getEateryBusynessAtHour(e, selectedHour);
+      if (busy === 'Đóng cửa') return false;
       if (e.priceMin > maxBudget) return false;
       if (e.walkMinutes[activeCampus] > maxWalkMin) return false;
       if (requireAC && !e.hasAC) return false;
-      if (avoidCrowded && e.peakHours[activeTimeSlot] === 'Quá tải') return false;
+      if (avoidCrowded && busy === 'Quá tải') return false;
       return true;
     });
-  }, [eateries, maxBudget, maxWalkMin, requireAC, avoidCrowded, activeCampus, activeTimeSlot]);
+  }, [eateries, maxBudget, maxWalkMin, requireAC, avoidCrowded, activeCampus, selectedHour]);
 
   const picked = candidates.length > 0 ? candidates[pickedIndex % candidates.length] : null;
 
