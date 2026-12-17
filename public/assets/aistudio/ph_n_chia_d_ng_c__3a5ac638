@@ -1,0 +1,9 @@
+Member Name,Assigned Material Box / Item,Quantity / Details,Status,Category
+Hân,Bộ bút màu,1 bộ cho cả nhóm,TRUE,Required
+Khanh,Giấy A4 trắng,30 tờ,TRUE,Required
+Nam,"Bìa carton dày 1-3mm, cỡ ~A4",3-4 tấm,TRUE,Required
+Nguyên Phương,Kéo,3-4 cái,TRUE,Required
+Minh Ngọc,Hồ dán khô,2 lọ,TRUE,Required
+Chang,Băng dính giấy,2 cuộn,TRUE,Required
+Diệu An,Bút lông đen,mỗi bạn 1 cây - 8 cây tổng,TRUE,Required
+Hoài An,Vật liệu tuỳ chọn (>2),"Giấy A4 màu, băng dính 2 mặt, giấy note, cốc giấy, ống hút, kẹp giấy...",TRUE,Optional

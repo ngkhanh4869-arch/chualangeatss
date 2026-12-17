@@ -1,0 +1,342 @@
+{
+  "entities": {
+    "Eatery": {
+      "title": "Eatery",
+      "description": "Quán ăn hoặc xe đẩy đồ ăn quanh khu vực Chùa Láng do cộng đồng sinh viên đóng góp.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Tên quán ăn"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Cơm & Xôi", "Bún & Phở", "Bánh mì & Ăn nhanh", "Chè & Đồ uống", "Mì & Quán ngồi"],
+          "description": "Phân loại món ăn"
+        },
+        "address": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160,
+          "description": "Địa chỉ cụ thể hoặc số ngõ"
+        },
+        "areaZone": {
+          "type": "string",
+          "enum": ["Ngõ 91 - Cạnh FTU", "Ngõ 59 - Gần KTX VYA", "Cổng & Cạnh DAV", "Mặt đường Chùa Láng"],
+          "description": "Khu vực tiểu vùng Chùa Láng"
+        },
+        "priceMin": {
+          "type": "number",
+          "description": "Giá thấp nhất (VNĐ)"
+        },
+        "priceMax": {
+          "type": "number",
+          "description": "Giá cao nhất (VNĐ)"
+        },
+        "walkMinutesFtu": {
+          "type": "number",
+          "description": "Số phút đi bộ từ cổng FTU"
+        },
+        "walkMinutesDav": {
+          "type": "number",
+          "description": "Số phút đi bộ từ cổng DAV"
+        },
+        "walkMinutesVya": {
+          "type": "number",
+          "description": "Số phút đi bộ từ cổng VYA"
+        },
+        "lat": {
+          "type": "number",
+          "description": "Vĩ độ thực tế cho chỉ đường Google Maps"
+        },
+        "lng": {
+          "type": "number",
+          "description": "Kinh độ thực tế cho chỉ đường Google Maps"
+        },
+        "mapX": {
+          "type": "number",
+          "description": "Tọa độ X phần trăm trên bản đồ Chùa Láng"
+        },
+        "mapY": {
+          "type": "number",
+          "description": "Tọa độ Y phần trăm trên bản đồ Chùa Láng"
+        },
+        "hasAC": {
+          "type": "boolean",
+          "description": "Có điều hòa mát mẻ"
+        },
+        "isFastTakeaway": {
+          "type": "boolean",
+          "description": "Phù hợp mua mang đi nhanh giữa tiết"
+        },
+        "signatureDish": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Món đặc trưng kèm giá"
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID người đóng góp"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Thời gian tạo"
+        }
+      },
+      "required": [
+        "name",
+        "category",
+        "address",
+        "areaZone",
+        "priceMin",
+        "priceMax",
+        "walkMinutesFtu",
+        "walkMinutesDav",
+        "walkMinutesVya",
+        "lat",
+        "lng",
+        "mapX",
+        "mapY",
+        "hasAC",
+        "isFastTakeaway",
+        "signatureDish",
+        "authorUid",
+        "createdAt"
+      ]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Đánh giá thực tế từ sinh viên về vệ sinh, tốc độ phục vụ, điều hòa và món ăn.",
+      "type": "object",
+      "properties": {
+        "eateryId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID quán ăn được đánh giá"
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID người viết đánh giá"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Tên hiển thị của sinh viên"
+        },
+        "campus": {
+          "type": "string",
+          "enum": ["FTU", "DAV", "VYA", "Khác"],
+          "description": "Trường đang theo học"
+        },
+        "isStudentVerified": {
+          "type": "boolean",
+          "description": "Xác thực bằng email .edu.vn"
+        },
+        "hygieneRating": {
+          "type": "number",
+          "description": "Điểm vệ sinh từ 1 đến 5"
+        },
+        "speedRating": {
+          "type": "number",
+          "description": "Điểm tốc độ phục vụ từ 1 đến 5"
+        },
+        "overallRating": {
+          "type": "number",
+          "description": "Điểm hài lòng chung từ 1 đến 5"
+        },
+        "confirmedAC": {
+          "type": "boolean",
+          "description": "Xác nhận có điều hòa thực tế"
+        },
+        "recommendedDish": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Món đã thử và khuyên dùng"
+        },
+        "comment": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 800,
+          "description": "Nội dung nhận xét chi tiết"
+        },
+        "isWarning": {
+          "type": "boolean",
+          "description": "Cảnh báo vệ sinh hoặc chặt chém"
+        },
+        "helpfulCount": {
+          "type": "number",
+          "description": "Số lượt bình chọn hữu ích"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Thời gian tạo"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Thời gian cập nhật"
+        }
+      },
+      "required": [
+        "eateryId",
+        "authorUid",
+        "authorName",
+        "campus",
+        "isStudentVerified",
+        "hygieneRating",
+        "speedRating",
+        "overallRating",
+        "confirmedAC",
+        "comment",
+        "isWarning",
+        "helpfulCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReviewVote": {
+      "title": "ReviewVote",
+      "description": "Ghi nhận mỗi người dùng chỉ bình chọn hữu ích tối đa 1 lần cho mỗi đánh giá.",
+      "type": "object",
+      "properties": {
+        "reviewId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["reviewId", "authorUid", "createdAt"]
+    },
+    "Bookmark": {
+      "title": "Bookmark",
+      "description": "Quán ruột được sinh viên lưu lại.",
+      "type": "object",
+      "properties": {
+        "eateryId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "eateryName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["eateryId", "eateryName", "authorUid", "createdAt"]
+    },
+    "ComboSubmission": {
+      "title": "ComboSubmission",
+      "description": "Đăng ký hiển thị gói Combo Sinh Viên từ chủ quán khu vực Chùa Láng.",
+      "type": "object",
+      "properties": {
+        "eateryName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "contactName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 20
+        },
+        "comboTitle": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 120
+        },
+        "comboPrice": {
+          "type": "number"
+        },
+        "address": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 160
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "eateryName",
+        "contactName",
+        "phone",
+        "comboTitle",
+        "comboPrice",
+        "address",
+        "authorUid",
+        "status",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/eateries/{eateryId}": {
+      "schema": { "$ref": "#/entities/Eatery" },
+      "description": "Quán ăn cộng đồng đóng góp quanh Chùa Láng"
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Đánh giá thực tế từ sinh viên"
+    },
+    "/reviewVotes/{voteId}": {
+      "schema": { "$ref": "#/entities/ReviewVote" },
+      "description": "Bình chọn hữu ích cho từng đánh giá"
+    },
+    "/users/{userId}/bookmarks/{eateryId}": {
+      "schema": { "$ref": "#/entities/Bookmark" },
+      "description": "Danh sách quán ruột của từng người dùng"
+    },
+    "/comboSubmissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/ComboSubmission" },
+      "description": "Đăng ký gói tài trợ Combo Sinh Viên của chủ quán"
+    }
+  }
+}

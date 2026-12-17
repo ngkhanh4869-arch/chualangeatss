@@ -1,0 +1,269 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedSignedIn() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedSignedIn() && request.auth.token.email == 'ngkhanh4869@gmail.com';
+    }
+
+    function isValidStudentEmail() {
+      return isVerifiedSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email.size() <= 254
+        && request.auth.token.email.matches('.*\\.edu\\.vn$');
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidEatery(data) {
+      return data.keys().hasAll([
+          'name', 'category', 'address', 'areaZone', 'priceMin', 'priceMax',
+          'walkMinutesFtu', 'walkMinutesDav', 'walkMinutesVya', 'lat', 'lng',
+          'mapX', 'mapY', 'hasAC', 'isFastTakeaway', 'signatureDish', 'authorUid', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'category', 'address', 'areaZone', 'priceMin', 'priceMax',
+          'walkMinutesFtu', 'walkMinutesDav', 'walkMinutesVya', 'lat', 'lng',
+          'mapX', 'mapY', 'hasAC', 'isFastTakeaway', 'signatureDish', 'authorUid', 'createdAt'
+        ])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && data.category is string && data.category in ['Cơm & Xôi', 'Bún & Phở', 'Bánh mì & Ăn nhanh', 'Chè & Đồ uống', 'Mì & Quán ngồi']
+        && data.address is string && data.address.size() >= 3 && data.address.size() <= 160
+        && data.areaZone is string && data.areaZone in ['Ngõ 91 - Cạnh FTU', 'Ngõ 59 - Gần KTX VYA', 'Cổng & Cạnh DAV', 'Mặt đường Chùa Láng']
+        && data.priceMin is number && data.priceMin >= 5000 && data.priceMin <= 500000
+        && data.priceMax is number && data.priceMax >= data.priceMin && data.priceMax <= 500000
+        && data.walkMinutesFtu is number && data.walkMinutesFtu >= 1 && data.walkMinutesFtu <= 30
+        && data.walkMinutesDav is number && data.walkMinutesDav >= 1 && data.walkMinutesDav <= 30
+        && data.walkMinutesVya is number && data.walkMinutesVya >= 1 && data.walkMinutesVya <= 30
+        && data.lat is number && data.lat >= 20.9 && data.lat <= 21.1
+        && data.lng is number && data.lng >= 105.7 && data.lng <= 105.9
+        && data.mapX is number && data.mapX >= 5 && data.mapX <= 95
+        && data.mapY is number && data.mapY >= 5 && data.mapY <= 95
+        && data.hasAC is bool
+        && data.isFastTakeaway is bool
+        && data.signatureDish is string && data.signatureDish.size() >= 2 && data.signatureDish.size() <= 120
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll([
+          'eateryId', 'authorUid', 'authorName', 'campus', 'isStudentVerified',
+          'hygieneRating', 'speedRating', 'overallRating', 'confirmedAC',
+          'comment', 'isWarning', 'helpfulCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'eateryId', 'authorUid', 'authorName', 'campus', 'isStudentVerified',
+          'hygieneRating', 'speedRating', 'overallRating', 'confirmedAC',
+          'recommendedDish', 'comment', 'isWarning', 'helpfulCount', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.eateryId)
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.campus is string && data.campus in ['FTU', 'DAV', 'VYA', 'Khác']
+        && data.isStudentVerified is bool
+        && (!data.isStudentVerified || isValidStudentEmail())
+        && data.hygieneRating is number && data.hygieneRating >= 1 && data.hygieneRating <= 5
+        && data.speedRating is number && data.speedRating >= 1 && data.speedRating <= 5
+        && data.overallRating is number && data.overallRating >= 1 && data.overallRating <= 5
+        && data.confirmedAC is bool
+        && (!('recommendedDish' in data) || (data.recommendedDish is string && data.recommendedDish.size() <= 100))
+        && data.comment is string && data.comment.size() >= 5 && data.comment.size() <= 800
+        && data.isWarning is bool
+        && data.helpfulCount is number && data.helpfulCount >= 0 && data.helpfulCount <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReviewVote(data) {
+      return data.keys().hasAll(['reviewId', 'authorUid', 'createdAt'])
+        && data.keys().hasOnly(['reviewId', 'authorUid', 'createdAt'])
+        && isValidId(data.reviewId)
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBookmark(data) {
+      return data.keys().hasAll(['eateryId', 'eateryName', 'authorUid', 'createdAt'])
+        && data.keys().hasOnly(['eateryId', 'eateryName', 'authorUid', 'createdAt'])
+        && isValidId(data.eateryId)
+        && data.eateryName is string && data.eateryName.size() >= 1 && data.eateryName.size() <= 100
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidComboSubmission(data) {
+      return data.keys().hasAll([
+          'eateryName', 'contactName', 'phone', 'comboTitle',
+          'comboPrice', 'address', 'authorUid', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'eateryName', 'contactName', 'phone', 'comboTitle',
+          'comboPrice', 'address', 'authorUid', 'status', 'createdAt'
+        ])
+        && data.eateryName is string && data.eateryName.size() >= 2 && data.eateryName.size() <= 100
+        && data.contactName is string && data.contactName.size() >= 2 && data.contactName.size() <= 80
+        && data.phone is string && data.phone.size() >= 8 && data.phone.size() <= 20
+        && data.comboTitle is string && data.comboTitle.size() >= 4 && data.comboTitle.size() <= 120
+        && data.comboPrice is number && data.comboPrice >= 5000 && data.comboPrice <= 200000
+        && data.address is string && data.address.size() >= 4 && data.address.size() <= 160
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.status is string && data.status in ['pending', 'approved']
+        && data.createdAt is timestamp;
+    }
+
+    // 4. Collection Rules
+    match /eateries/{eateryId} {
+      allow get: if isValidId(eateryId);
+      allow list: if true;
+      allow create: if isVerifiedSignedIn()
+        && isValidId(eateryId)
+        && isValidEatery(incoming())
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedSignedIn()
+        && isValidId(eateryId)
+        && isValidEatery(incoming())
+        && (existing().authorUid == request.auth.uid || isAdmin())
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'category', 'address', 'areaZone', 'priceMin', 'priceMax',
+          'walkMinutesFtu', 'walkMinutesDav', 'walkMinutesVya', 'hasAC', 'isFastTakeaway', 'signatureDish'
+        ]);
+      allow delete: if isVerifiedSignedIn()
+        && isValidId(eateryId)
+        && (existing().authorUid == request.auth.uid || isAdmin());
+    }
+
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if true;
+      allow create: if isVerifiedSignedIn()
+        && isValidId(reviewId)
+        && isValidReview(incoming())
+        && incoming().authorUid == request.auth.uid
+        && incoming().helpfulCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedSignedIn()
+        && isValidId(reviewId)
+        && isValidReview(incoming())
+        && incoming().eateryId == existing().eateryId
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Author edits their own review content
+          (
+            existing().authorUid == request.auth.uid
+            && incoming().helpfulCount == existing().helpfulCount
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'campus', 'hygieneRating', 'speedRating', 'overallRating',
+              'confirmedAC', 'recommendedDish', 'comment', 'isWarning', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 2: Verified user casts an atomic helpful vote (+1)
+          (
+            incoming().helpfulCount == existing().helpfulCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['helpfulCount', 'updatedAt'])
+            && existsAfter(/databases/$(database)/documents/reviewVotes/$(reviewId + '_' + request.auth.uid))
+          )
+          ||
+          // Action 3: Verified user removes their helpful vote (-1)
+          (
+            incoming().helpfulCount == existing().helpfulCount - 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['helpfulCount', 'updatedAt'])
+            && !existsAfter(/databases/$(database)/documents/reviewVotes/$(reviewId + '_' + request.auth.uid))
+          )
+        );
+      allow delete: if isVerifiedSignedIn()
+        && isValidId(reviewId)
+        && (existing().authorUid == request.auth.uid || isAdmin());
+    }
+
+    match /reviewVotes/{voteId} {
+      allow get: if isVerifiedSignedIn()
+        && isValidId(voteId)
+        && existing().authorUid == request.auth.uid;
+      allow list: if isVerifiedSignedIn()
+        && existing().authorUid == request.auth.uid;
+      allow create: if isVerifiedSignedIn()
+        && isValidId(voteId)
+        && isValidReviewVote(incoming())
+        && incoming().authorUid == request.auth.uid
+        && voteId == incoming().reviewId + '_' + request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/reviews/$(incoming().reviewId));
+      allow delete: if isVerifiedSignedIn()
+        && isValidId(voteId)
+        && existing().authorUid == request.auth.uid;
+    }
+
+    match /users/{userId}/bookmarks/{eateryId} {
+      allow get: if isOwner(userId) && isValidId(eateryId);
+      allow list: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && isValidId(eateryId)
+        && isValidBookmark(incoming())
+        && incoming().authorUid == request.auth.uid
+        && incoming().eateryId == eateryId
+        && incoming().createdAt == request.time;
+      allow delete: if isOwner(userId) && isValidId(eateryId);
+    }
+
+    match /comboSubmissions/{submissionId} {
+      allow get: if isVerifiedSignedIn()
+        && isValidId(submissionId)
+        && (existing().authorUid == request.auth.uid || isAdmin());
+      allow list: if isVerifiedSignedIn()
+        && (existing().authorUid == request.auth.uid || isAdmin());
+      allow create: if isVerifiedSignedIn()
+        && isValidId(submissionId)
+        && isValidComboSubmission(incoming())
+        && incoming().authorUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(submissionId)
+        && isValidComboSubmission(incoming())
+        && existing().status == 'pending'
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isVerifiedSignedIn()
+        && isValidId(submissionId)
+        && (existing().authorUid == request.auth.uid || isAdmin());
+    }
+  }
+}

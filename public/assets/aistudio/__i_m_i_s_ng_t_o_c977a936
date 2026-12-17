@@ -1,0 +1,170 @@
+﻿TÓM TẮT CƠ HỘI KINH DOANH: NỀN TẢNG TÌM KIẾM & ĐÁNH GIÁ QUÁN ĂN SINH VIÊN CỤM CHÙA LÁNG
+A. Lĩnh vực và Bối cảnh
+* Lĩnh vực: Dịch vụ Tiện ích Sinh viên, Nền tảng Tìm kiếm & Đánh giá Cộng đồng (Crowdsourced Review Platform).
+* Bối cảnh: Cụm các trường Đại học khu vực Chùa Láng, Hà Nội (Trường Đại học Ngoại thương - FTU, Học viện Ngoại giao - DAV, Học viện Thanh thiếu niên - VYA). Sau khi các quy định siết chặt việc bán hàng rong trước cổng trường được thực thi, sinh viên đối mặt với tình trạng thiếu hụt các lựa chọn ăn uống giá rẻ, nhanh chóng ngay sát cổng trường trong các giờ nghỉ giữa tiết (ví dụ: giờ nghỉ Tiết 1 lúc 9:10 hay giờ nghỉ trưa 11:30).
+B. Vấn đề & Nhu cầu chưa được đáp ứng
+* Đối tượng mục tiêu: Sinh viên đại học (đặc biệt là sinh viên năm nhất sống tại ký túc xá/phòng trọ) thuộc cụm trường FTU, DAV, VYA trong khu vực Chùa Láng.
+* Vấn đề / Hành vi: Sinh viên mất nhiều thời gian đi lại tìm kiếm các quán ăn trong ngõ ngách nhưng thường gặp phải các quán có giá cao (), chất lượng vệ sinh không đảm bảo, hoặc dịch vụ quá chậm khiến họ có nguy cơ trễ giờ học.
+* Nhu cầu chưa được đáp ứng: Một bản đồ/nền tảng tra cứu tập trung, mang tính địa phương cao, cho phép lọc các quán ăn siêu ngách theo các tiêu chí thực tế của sinh viên: Giá dưới , Thời gian đi bộ từ cổng trường (< 5 phút), và Đánh giá độ sạch/vệ sinh từ chính sinh viên.
+C. Bằng chứng & Quan sát hỗ trợ
+   * Nghiên cứu thứ cấp / Thực trạng: Việc dẹp bỏ hàng rong tại cổng trường loại bỏ phân khúc ăn uống rẻ nhất, tạo ra khoảng trống lớn giữa nhu cầu ăn nhanh - rẻ và các nhà hàng/cửa hàng tiện lợi có chi phí mặt bằng cố định cao.
+   * Quan sát người dùng: Sinh viên thường xuyên đăng bài trên các hội nhóm Facebook, Confessions của FTU/DAV để hỏi các câu hỏi như "Quán cơm/bún nào dưới 25k gần cổng 2 FTU ngon và sạch?".
+   * Các giải pháp tạm thời hiện tại & Hạn chế:
+   * Google Maps / ShopeeFood: Các quán ăn nhỏ/xe đẩy trong ngõ sâu không đăng ký ghim vị trí; đánh giá chung chung từ người đi làm, thiếu các bộ lọc theo ngân sách sinh viên.
+   * Hội nhóm Facebook: Thông tin phân tán, trôi bài nhanh, khó tìm kiếm theo vị trí địa lý thực tế và chứa nhiều bài đăng quảng cáo ẩn.
+D. Đổi mới cốt lõi & Điểm tham chiếu
+   * Loại hình đổi mới: Đổi mới Dịch vụ & Quy trình (Nền tảng tìm kiếm đánh giá cộng đồng siêu địa phương - Hyper-local Crowdsourced Platform).
+   * Điểm tham chiếu / Tính mới: "Mới đối với bối cảnh/người dùng". Thay vì các ứng dụng review tổng quát (như Foody hay Google Maps), nền tảng này tập trung mã hóa bản đồ ăn uống Chùa Láng theo bán kính đi bộ từ các cổng trường FTU/DAV/VYA và minh bạch tiêu chuẩn giá rẻ/vệ sinh.
+   * Lợi thế cho khách hàng: Mang lại giải pháp Nhanh hơn (tìm ra quán ăn phù hợp trong bán kính 5 phút đi bộ) và Rẻ hơn/Dễ dàng hơn (lọc chính xác các suất ăn dưới 25.000 VND).
+E. Kiến trúc Mô hình Kinh doanh & Tạo lập Giá trị
+   * Mô hình người dùng (Student side): Hoàn toàn miễn phí cho sinh viên tra cứu và đóng góp đánh giá để tối đa hóa lượt truy cập và sự chấp nhận người dùng.
+   * Mô hình doanh thu (Vendor side - Freemium & Ad Sponsorship):
+   * Niêm yết cơ bản: Miễn phí cho các quán ăn/xe đẩy nhỏ trong ngõ.
+   * Gói hiển thị ưu đãi (Freemium/Banner): Thu phí nhỏ () đối với các quán ăn muốn hiển thị banner "Combo Sinh Viên" hoặc đẩy top tìm kiếm khi nền tảng đạt  lượt truy cập hàng ngày.
+F. Đánh giá Mức độ Tiềm năng ("Significant Enough")
+Đánh giá cơ hội kinh doanh bằng khung ma trận 6 tiêu chí chính thức (thang điểm từ 1-5 cho mỗi hạng mục):
+
+
+Tiêu chí
+	Điểm số
+	Giải trình & Cơ sở lập luận
+	Quy mô (Scale)
+	4/5
+	Lớn. Cụm Chùa Láng tập trung hàng chục nghìn sinh viên từ FTU, DAV, VYA có nhu cầu ăn uống hàng ngày.
+	Tần suất (Frequency)
+	5/5
+	Tối đa. Nhu cầu tìm kiếm ăn uống (sáng, trưa, tối) diễn ra 1 đến 3 lần mỗi ngày trong suốt kỳ học.
+	Mức độ nghiêm trọng (Severity)
+	4/5
+	Cao. Việc dẹp hàng rong làm tăng chi phí sinh hoạt hàng ngày () và gây rủi ro trễ giờ học.
+	Nhu cầu chưa được đáp ứng (Unmet Need)
+	3/5
+	Khoảng trống rõ rệt giữa các app bản đồ chung chung và nhu cầu lọc quán ngách siêu rẻ/sạch của sinh viên.
+	Động lực thay đổi (Motivation to Change)
+	4/5
+	Cao. Sinh viên có độ nhạy cảm về giá rất cao, sẵn sàng dùng thử công cụ mới để tiết kiệm tiền và thời gian.
+	Khả năng tiếp cận (Accessibility)
+	5/5
+	Tối đa. Tiếp cận trực tiếp, không tốn chi phí tới bạn bè và sinh viên cụm Chùa Láng qua các kênh trường/dorms.
+	TỔNG ĐIỂM
+	25 / 30
+	Tiềm năng cao (Nhóm ưu tiên triển khai): Tính khả thi thực tế cao cho sản phẩm khả dụng tối thiểu (MVP).
+	G. Phát biểu Cơ hội Ban đầu
+Tại khu vực Chùa Láng, sinh viên các trường đại học (FTU, DAV, VYA) trong các khung giờ nghỉ giữa tiết và nghỉ trưa gặp khó khăn trong việc tìm kiếm các địa điểm ăn uống giá rẻ, sạch sẻ và nhanh chóng khi cần giải quyết bữa ăn hàng ngày dưới , dẫn đến chi phí sinh hoạt tăng cao, lãng phí thời gian nghỉ và lo ngại về vệ sinh an toàn thực phẩm. Bằng chứng sơ bộ cho thấy sinh viên đang phụ thuộc vào các bài đăng phân tán, thiếu kiểm chứng trên mạng xã hội. Do đó, một nền tảng bản đồ đánh giá quán ăn sinh viên crowdsourced là một cơ hội kinh doanh khả thi và đáng để pursuing.
+
+
+H. Kế hoạch Mô phỏng Thử nghiệm Beta trong 1 Tháng (Lean MVP)
+Dự toán Chi phí (< 1 Tháng Thử nghiệm Beta)
+      * Tên miền (.com / .vn): khoảng .
+      * Trợ lý Lập trình AI (Cursor / Claude Pro): khoảng .
+      * Lưu trữ Web & Cơ sở dữ liệu (Vercel / Supabase):  (tận dụng gói Free tier cho nhà phát triển để tạo bản đồ tương tác).
+      * Chi phí khởi tạo dữ liệu ban đầu:  (nhóm tự đi khảo sát, chụp ảnh và nạp dữ liệu cho 30 quán ăn đầu tiên quanh Chùa Láng).
+      * Tổng Ngân sách Dự kiến Thử nghiệm Beta: khoảng .
+Các Giả định Cần Kiểm chứng & Chỉ số Đo lường
+
+
+Phân loại Giả định
+	Giả định Cốt lõi Chưa Kiểm chứng
+	Phương pháp Thử nghiệm / Kiểm chứng
+	Nhu cầu (Desirability)
+	Sinh viên Chùa Láng sẽ chủ động truy cập trang web trước giờ nghỉ trưa để tìm quán ăn.
+	Phát hành bản đồ tương tác Notion/Web app thử nghiệm với 30 quán ăn đã nạp sẵn; đo lường lượt truy cập (Target:  active visits/tuần).
+	Tính khả thi (Feasibility)
+	Sinh viên sẵn sàng để lại đánh giá và ảnh chụp quán ăn thực tế.
+	Tổ chức chương trình tặng voucher/quay số MoMo  nhỏ cho các sinh viên gửi review xác thực đầu tiên.
+	Quản trị & Kiểm soát (Governance)
+	Các đánh giá trên trang là trung thực, không phải bài đăng quảng cáo bẩn/ảo của chủ quán.
+	Yêu cầu đăng nhập tài khoản email sinh viên (@ftu.edu.vn, v.v.) hoặc duyệt thủ công các bài review mới.
+	I. Tuyên bố Sử dụng AI trước khi Nộp bài
+Tuyên bố Sử dụng AI (Ví dụ): Tôi đã sử dụng AI (Gemini) để hỗ trợ cấu trúc Bản tóm tắt Cơ hội Kinh doanh theo đúng biểu mẫu hướng dẫn chính thức, tính toán dự toán chi phí thử nghiệm beta và tinh chỉnh câu từ phát biểu cơ hội. Tôi đã tự mình thực hiện và kiểm chứng các quan điểm thực tế, bối cảnh khu vực Chùa Láng và các giả định vận hành. AI không được sử dụng như một nguồn dữ liệu thực nghiệm gốc.
+Phair taoj ra doanh thu
+
+
+
+
+
+
+
+
+
+
+TÓM TẮT CƠ HỘI KINH DOANH: NỀN TẢNG TÌM KIẾM & ĐÁNH GIÁ QUÁN ĂN SINH VIÊN CỤM CHÙA LÁNG
+A. Lĩnh vực và Bối cảnh
+         * Lĩnh vực: Dịch vụ Tiện ích Sinh viên, Nền tảng Tìm kiếm & Đánh giá Cộng đồng (Crowdsourced Review Platform).
+         * Bối cảnh: Cụm các trường Đại học khu vực Chùa Láng, Hà Nội (Trường Đại học Ngoại thương - FTU, Học viện Ngoại giao - DAV, Học viện Thanh thiếu niên - VYA). Sau khi các quy định siết chặt việc bán hàng rong trước cổng trường được thực thi, sinh viên đối mặt với tình trạng thiếu hụt các lựa chọn ăn uống giá rẻ, nhanh chóng ngay sát cổng trường trong các giờ nghỉ giữa tiết (ví dụ: giờ nghỉ Tiết 1 lúc 9:10 hay giờ nghỉ trưa 11:30).
+B. Vấn đề & Nhu cầu chưa được đáp ứng
+         * Đối tượng mục tiêu: Sinh viên đại học (đặc biệt là sinh viên năm nhất sống tại ký túc xá/phòng trọ) thuộc cụm trường FTU, DAV, VYA trong khu vực Chùa Láng.
+         * Vấn đề / Hành vi: Sinh viên mất nhiều thời gian đi lại tìm kiếm các quán ăn trong ngõ ngách nhưng thường gặp phải các quán có giá cao (), chất lượng vệ sinh không đảm bảo, hoặc dịch vụ quá chậm khiến họ có nguy cơ trễ giờ học.
+         * Nhu cầu chưa được đáp ứng: Một bản đồ/nền tảng tra cứu tập trung, mang tính địa phương cao, cho phép lọc các quán ăn siêu ngách theo các tiêu chí thực tế của sinh viên: Giá dưới , Thời gian đi bộ từ cổng trường (< 5 phút), và Đánh giá độ sạch/vệ sinh từ chính sinh viên.
+C. Bằng chứng & Quan sát hỗ trợ
+            * Nghiên cứu thứ cấp / Thực trạng: Việc dẹp bỏ hàng rong tại cổng trường loại bỏ phân khúc ăn uống rẻ nhất, tạo ra khoảng trống lớn giữa nhu cầu ăn nhanh - rẻ và các nhà hàng/cửa hàng tiện lợi có chi phí mặt bằng cố định cao.
+            * Quan sát người dùng: Sinh viên thường xuyên đăng bài trên các hội nhóm Facebook, Confessions của FTU/DAV để hỏi các câu hỏi như "Quán cơm/bún nào dưới 25k gần cổng 2 FTU ngon và sạch?".
+            * Các giải pháp tạm thời hiện tại & Hạn chế:
+            * Google Maps / ShopeeFood: Các quán ăn nhỏ/xe đẩy trong ngõ sâu không đăng ký ghim vị trí; đánh giá chung chung từ người đi làm, thiếu các bộ lọc theo ngân sách sinh viên.
+            * Hội nhóm Facebook: Thông tin phân tán, trôi bài nhanh, khó tìm kiếm theo vị trí địa lý thực tế và chứa nhiều bài đăng quảng cáo ẩn.
+D. Đổi mới cốt lõi & Điểm tham chiếu
+            * Loại hình đổi mới: Đổi mới Dịch vụ & Quy trình (Nền tảng tìm kiếm đánh giá cộng đồng siêu địa phương - Hyper-local Crowdsourced Platform).
+            * Điểm tham chiếu / Tính mới: "Mới đối với bối cảnh/người dùng". Thay vì các ứng dụng review tổng quát (như Foody hay Google Maps), nền tảng này tập trung mã hóa bản đồ ăn uống Chùa Láng theo bán kính đi bộ từ các cổng trường FTU/DAV/VYA và minh bạch tiêu chuẩn giá rẻ/vệ sinh.
+            * Lợi thế cho khách hàng: Mang lại giải pháp Nhanh hơn (tìm ra quán ăn phù hợp trong bán kính 5 phút đi bộ) và Rẻ hơn/Dễ dàng hơn (lọc chính xác các suất ăn dưới 25.000 VND).
+E. Kiến trúc Mô hình Kinh doanh & Tạo lập Giá trị
+            * Mô hình người dùng (Student side): Hoàn toàn miễn phí cho sinh viên tra cứu và đóng góp đánh giá để tối đa hóa lượt truy cập và sự chấp nhận người dùng.
+            * Mô hình doanh thu (Vendor side - Freemium & Ad Sponsorship):
+            * Niêm yết cơ bản: Miễn phí cho các quán ăn/xe đẩy nhỏ trong ngõ.
+            * Gói hiển thị ưu đãi (Freemium/Banner): Thu phí nhỏ () đối với các quán ăn muốn hiển thị banner "Combo Sinh Viên" hoặc đẩy top tìm kiếm khi nền tảng đạt  lượt truy cập hàng ngày.
+F. Đánh giá Mức độ Tiềm năng ("Significant Enough")
+Đánh giá cơ hội kinh doanh bằng khung ma trận 6 tiêu chí chính thức (thang điểm từ 1-5 cho mỗi hạng mục):
+
+
+Tiêu chí
+	Điểm số
+	Giải trình & Cơ sở lập luận
+	Quy mô (Scale)
+	4/5
+	Lớn. Cụm Chùa Láng tập trung hàng chục nghìn sinh viên từ FTU, DAV, VYA có nhu cầu ăn uống hàng ngày.
+	Tần suất (Frequency)
+	5/5
+	Tối đa. Nhu cầu tìm kiếm ăn uống (sáng, trưa, tối) diễn ra 1 đến 3 lần mỗi ngày trong suốt kỳ học.
+	Mức độ nghiêm trọng (Severity)
+	4/5
+	Cao. Việc dẹp hàng rong làm tăng chi phí sinh hoạt hàng ngày () và gây rủi ro trễ giờ học.
+	Nhu cầu chưa được đáp ứng (Unmet Need)
+	3/5
+	Khoảng trống rõ rệt giữa các app bản đồ chung chung và nhu cầu lọc quán ngách siêu rẻ/sạch của sinh viên.
+	Động lực thay đổi (Motivation to Change)
+	4/5
+	Cao. Sinh viên có độ nhạy cảm về giá rất cao, sẵn sàng dùng thử công cụ mới để tiết kiệm tiền và thời gian.
+	Khả năng tiếp cận (Accessibility)
+	5/5
+	Tối đa. Tiếp cận trực tiếp, không tốn chi phí tới bạn bè và sinh viên cụm Chùa Láng qua các kênh trường/dorms.
+	TỔNG ĐIỂM
+	25 / 30
+	Tiềm năng cao (Nhóm ưu tiên triển khai): Tính khả thi thực tế cao cho sản phẩm khả dụng tối thiểu (MVP).
+	G. Phát biểu Cơ hội Ban đầu
+Tại khu vực Chùa Láng, sinh viên các trường đại học (FTU, DAV, VYA) trong các khung giờ nghỉ giữa tiết và nghỉ trưa gặp khó khăn trong việc tìm kiếm các địa điểm ăn uống giá rẻ, sạch sẻ và nhanh chóng khi cần giải quyết bữa ăn hàng ngày dưới , dẫn đến chi phí sinh hoạt tăng cao, lãng phí thời gian nghỉ và lo ngại về vệ sinh an toàn thực phẩm. Bằng chứng sơ bộ cho thấy sinh viên đang phụ thuộc vào các bài đăng phân tán, thiếu kiểm chứng trên mạng xã hội. Do đó, một nền tảng bản đồ đánh giá quán ăn sinh viên crowdsourced là một cơ hội kinh doanh khả thi và đáng để pursuing.
+
+
+H. Kế hoạch Mô phỏng Thử nghiệm Beta trong 1 Tháng (Lean MVP)
+Dự toán Chi phí (< 1 Tháng Thử nghiệm Beta)
+               * Tên miền (.com / .vn): khoảng .
+               * Trợ lý Lập trình AI (Cursor / Claude Pro): khoảng .
+               * Lưu trữ Web & Cơ sở dữ liệu (Vercel / Supabase):  (tận dụng gói Free tier cho nhà phát triển để tạo bản đồ tương tác).
+               * Chi phí khởi tạo dữ liệu ban đầu:  (nhóm tự đi khảo sát, chụp ảnh và nạp dữ liệu cho 30 quán ăn đầu tiên quanh Chùa Láng).
+               * Tổng Ngân sách Dự kiến Thử nghiệm Beta: khoảng .
+Các Giả định Cần Kiểm chứng & Chỉ số Đo lường
+
+
+Phân loại Giả định
+	Giả định Cốt lõi Chưa Kiểm chứng
+	Phương pháp Thử nghiệm / Kiểm chứng
+	Nhu cầu (Desirability)
+	Sinh viên Chùa Láng sẽ chủ động truy cập trang web trước giờ nghỉ trưa để tìm quán ăn.
+	Phát hành bản đồ tương tác Notion/Web app thử nghiệm với 30 quán ăn đã nạp sẵn; đo lường lượt truy cập (Target:  active visits/tuần).
+	Tính khả thi (Feasibility)
+	Sinh viên sẵn sàng để lại đánh giá và ảnh chụp quán ăn thực tế.
+	Tổ chức chương trình tặng voucher/quay số MoMo  nhỏ cho các sinh viên gửi review xác thực đầu tiên.
+	Quản trị & Kiểm soát (Governance)
+	Các đánh giá trên trang là trung thực, không phải bài đăng quảng cáo bẩn/ảo của chủ quán.
+	Yêu cầu đăng nhập tài khoản email sinh viên (@ftu.edu.vn, v.v.) hoặc duyệt thủ công các bài review mới.
+	I. Tuyên bố Sử dụng AI trước khi Nộp bài
+Tuyên bố Sử dụng AI (Ví dụ): Tôi đã sử dụng AI (Gemini) để hỗ trợ cấu trúc Bản tóm tắt Cơ hội Kinh doanh theo đúng biểu mẫu hướng dẫn chính thức, tính toán dự toán chi phí thử nghiệm beta và tinh chỉnh câu từ phát biểu cơ hội. Tôi đã tự mình thực hiện và kiểm chứng các quan điểm thực tế, bối cảnh khu vực Chùa Láng và các giả định vận hành. AI không được sử dụng như một nguồn dữ liệu thực nghiệm gốc.
+Phair taoj ra doanh thu
