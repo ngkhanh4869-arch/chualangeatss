@@ -77,6 +77,14 @@
           "maxLength": 120,
           "description": "Món đặc trưng kèm giá"
         },
+        "foodImages": {
+          "type": "array",
+          "description": "Tối đa 2 ảnh món ăn thực tế"
+        },
+        "menuImages": {
+          "type": "array",
+          "description": "Tối đa 3 ảnh thực đơn của quán"
+        },
         "authorUid": {
           "type": "string",
           "minLength": 1,
@@ -136,8 +144,8 @@
         },
         "campus": {
           "type": "string",
-          "enum": ["FTU", "DAV", "VYA", "Khác"],
-          "description": "Trường đang theo học"
+          "enum": ["FTU", "DAV", "VYA", "Khách tự do", "Khác"],
+          "description": "Trường đang theo học hoặc Khách tự do"
         },
         "isStudentVerified": {
           "type": "boolean",
@@ -173,6 +181,19 @@
         "isWarning": {
           "type": "boolean",
           "description": "Cảnh báo vệ sinh hoặc chặt chém"
+        },
+        "walkFromGate": {
+          "type": "string",
+          "enum": ["FTU", "DAV", "VYA"],
+          "description": "Cổng trường xuất phát khi đi bộ tới quán"
+        },
+        "estimatedWalkMinutes": {
+          "type": "number",
+          "description": "Thời gian đi bộ ước lượng (1-15 phút, 16 = Trên 15 phút)"
+        },
+        "photos": {
+          "type": "array",
+          "description": "Tối đa 2 ảnh thực tế đính kèm trong đánh giá"
         },
         "helpfulCount": {
           "type": "number",
@@ -315,6 +336,68 @@
         "status",
         "createdAt"
       ]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Thông tin trường học hoặc tư cách Khách tự do của người dùng sau khi đăng nhập.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "affiliation": {
+          "type": "string",
+          "enum": ["FTU", "DAV", "VYA", "Khách tự do"],
+          "description": "Trường theo học hoặc Khách tự do"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "affiliation", "createdAt", "updatedAt"]
+    },
+    "CrowdCheckin": {
+      "title": "CrowdCheckin",
+      "description": "Báo cáo nhanh độ đông trực tiếp tại quán ăn từ sinh viên (hiệu lực 45 phút).",
+      "type": "object",
+      "properties": {
+        "eateryId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "campus": {
+          "type": "string",
+          "enum": ["FTU", "DAV", "VYA", "Khách tự do"]
+        },
+        "busyLevel": {
+          "type": "string",
+          "enum": ["Vắng khách", "Đông vừa", "Quá tải"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["eateryId", "authorUid", "authorName", "campus", "busyLevel", "createdAt"]
     }
   },
   "firestore": {
@@ -329,6 +412,14 @@
     "/reviewVotes/{voteId}": {
       "schema": { "$ref": "#/entities/ReviewVote" },
       "description": "Bình chọn hữu ích cho từng đánh giá"
+    },
+    "/crowdCheckins/{checkinId}": {
+      "schema": { "$ref": "#/entities/CrowdCheckin" },
+      "description": "Báo cáo nhanh độ đông trực tiếp theo thời gian thực (45 phút)"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Hồ sơ trường học / Khách tự do của người dùng"
     },
     "/users/{userId}/bookmarks/{eateryId}": {
       "schema": { "$ref": "#/entities/Bookmark" },

@@ -66,6 +66,24 @@ function isHourWithinOpeningSchedule(openingHours: string | undefined, hour: num
   return ranges.every((r) => !/\d{1,2}:\d{2}/.test(r));
 }
 
+export function isEateryOpenAtTime(eatery: Eatery, date: Date = new Date()): boolean {
+  const nowMin = date.getHours() * 60 + date.getMinutes();
+  if (!eatery.openingHours) {
+    return nowMin >= 6 * 60 && nowMin < 22 * 60 + 30;
+  }
+  const ranges = eatery.openingHours.split('·').map((s) => s.trim());
+  for (const part of ranges) {
+    const match = part.match(/(\d{1,2}):(\d{2})\s*[–-]\s*(\d{1,2}):(\d{2})/);
+    if (!match) continue;
+    const startMin = Number(match[1]) * 60 + Number(match[2]);
+    const endMin = Number(match[3]) * 60 + Number(match[4]);
+    if (nowMin >= startMin && nowMin < endMin) {
+      return true;
+    }
+  }
+  return ranges.every((r) => !/\d{1,2}:\d{2}/.test(r));
+}
+
 export function getEateryBusynessAtHour(eatery: Eatery, hour: number): BusyLevel {
   if (!isHourWithinOpeningSchedule(eatery.openingHours, hour)) {
     return 'Đóng cửa';
@@ -144,6 +162,8 @@ export interface Eatery {
   menuItems: MenuItem[];
   peakHours: Record<TimeSlotId, 'Vắng khách' | 'Đông vừa' | 'Quá tải'>;
   imageUrl?: string;
+  foodImages?: string[];
+  menuImages?: string[];
   isSponsoredCombo?: boolean;
   comboText?: string;
   hasWarningAlert?: boolean;
@@ -152,12 +172,27 @@ export interface Eatery {
   authorUid?: string;
 }
 
+export type UserAffiliation = 'FTU' | 'DAV' | 'VYA' | 'Khách tự do';
+
+export const WALK_MINUTE_OPTIONS: { value: number; label: string }[] = [
+  ...Array.from({ length: 15 }, (_, idx) => ({
+    value: idx + 1,
+    label: `${idx + 1} phút`,
+  })),
+  { value: 16, label: 'Trên 15 phút' },
+];
+
+export function formatWalkMinutesLabel(minutes: number): string {
+  if (minutes >= 16) return 'Trên 15 phút';
+  return `${minutes} phút`;
+}
+
 export interface ReviewItem {
   id: string;
   eateryId: string;
   authorUid: string;
   authorName: string;
-  campus: 'FTU' | 'DAV' | 'VYA' | 'Khác';
+  campus: 'FTU' | 'DAV' | 'VYA' | 'Khách tự do' | 'Khác';
   isStudentVerified: boolean;
   hygieneRating: number;
   speedRating: number;
@@ -166,9 +201,216 @@ export interface ReviewItem {
   recommendedDish?: string;
   comment: string;
   isWarning: boolean;
+  walkFromGate?: CampusId;
+  estimatedWalkMinutes?: number;
+  photos?: string[];
   helpfulCount: number;
   createdAtText: string;
   isSeed?: boolean;
+}
+
+export interface CrowdCheckin {
+  id: string;
+  eateryId: string;
+  authorUid: string;
+  authorName: string;
+  campus: UserAffiliation;
+  busyLevel: 'Vắng khách' | 'Đông vừa' | 'Quá tải';
+  createdAtMs: number;
+}
+
+export const LIVE_CHECKIN_TTL_MS = 45 * 60 * 1000;
+
+export function getEffectiveEateryBusyness(
+  eatery: Eatery,
+  selectedHour: number,
+  deviceDefaultHour: number,
+  liveCheckin: CrowdCheckin | undefined,
+  nowMs: number = Date.now()
+): {
+  level: BusyLevel;
+  isLive: boolean;
+  minutesAgo?: number;
+  remainingMinutes?: number;
+  checkin?: CrowdCheckin;
+} {
+  if (
+    selectedHour === deviceDefaultHour &&
+    liveCheckin &&
+    liveCheckin.createdAtMs > 0 &&
+    nowMs - liveCheckin.createdAtMs <= LIVE_CHECKIN_TTL_MS
+  ) {
+    const elapsedMs = Math.max(0, nowMs - liveCheckin.createdAtMs);
+    const minutesAgo = Math.floor(elapsedMs / 60000);
+    const remainingMinutes = Math.max(1, Math.ceil((LIVE_CHECKIN_TTL_MS - elapsedMs) / 60000));
+    return {
+      level: liveCheckin.busyLevel,
+      isLive: true,
+      minutesAgo,
+      remainingMinutes,
+      checkin: liveCheckin,
+    };
+  }
+  return {
+    level: getEateryBusynessAtHour(eatery, selectedHour),
+    isLive: false,
+  };
+}
+
+export function computeCoordsFromMapPoint(mapX: number, mapY: number): {
+  lat: number;
+  lng: number;
+  walkMinutes: Record<CampusId, number>;
+} {
+  const clampedX = Math.max(6, Math.min(94, Math.round(mapX)));
+  const clampedY = Math.max(6, Math.min(94, Math.round(mapY)));
+
+  // Linear anchor calibrated to FTU (30,41) -> DAV (55,49) -> VYA (77,60)
+  const lng = Number((105.80541 + (clampedX - 30) * 0.0000795).toFixed(5));
+  const lat = Number((21.02323 - (clampedY - 41) * 0.0000778).toFixed(5));
+
+  const distWalk = (gx: number, gy: number) => {
+    const d = Math.hypot(clampedX - gx, clampedY - gy);
+    return Math.max(1, Math.min(15, Math.round(1 + d / 8.2)));
+  };
+
+  return {
+    lat,
+    lng,
+    walkMinutes: {
+      FTU: distWalk(30, 41),
+      DAV: distWalk(55, 49),
+      VYA: distWalk(77, 60),
+    },
+  };
+}
+
+export function mapPointFromLatLng(lat: number, lng: number): {
+  mapX: number;
+  mapY: number;
+  isWithinChuaLang: boolean;
+} {
+  const rawX = 30 + (lng - 105.80541) / 0.0000795;
+  const rawY = 41 - (lat - 21.02323) / 0.0000778;
+  const isWithinChuaLang = rawX >= -25 && rawX <= 125 && rawY >= -25 && rawY <= 125;
+  return {
+    mapX: Math.max(6, Math.min(94, Math.round(rawX))),
+    mapY: Math.max(6, Math.min(94, Math.round(rawY))),
+    isWithinChuaLang,
+  };
+}
+
+export function inferZoneAndAddressFromMapPoint(
+  mapX: number,
+  mapY: number
+): { areaZone: AreaZone; suggestedAddress: string } {
+  if (mapX <= 38 && mapY <= 46) {
+    return {
+      areaZone: 'Ngõ 91 - Cạnh FTU',
+      suggestedAddress: 'Khu vực Ngõ 91 Chùa Láng (gần FTU)',
+    };
+  }
+  if (mapX >= 64 && mapY <= 52) {
+    return {
+      areaZone: 'Ngõ 59 - Gần KTX VYA',
+      suggestedAddress: 'Khu vực Ngõ 59 Chùa Láng (gần VYA)',
+    };
+  }
+  if (mapX >= 42 && mapX <= 65 && mapY >= 36 && mapY <= 58) {
+    return {
+      areaZone: 'Cổng & Cạnh DAV',
+      suggestedAddress: 'Gần Cổng Học viện Ngoại giao, Phố Chùa Láng',
+    };
+  }
+  if (mapX >= 66 && mapY > 52) {
+    return {
+      areaZone: 'Ngõ 59 - Gần KTX VYA',
+      suggestedAddress: 'Gần Cổng Học viện Thanh thiếu niên, Chùa Láng',
+    };
+  }
+  return {
+    areaZone: 'Mặt đường Chùa Láng',
+    suggestedAddress: 'Mặt đường Phố Chùa Láng, Đống Đa',
+  };
+}
+
+function normalizeVietnameseForGeo(input: string): string {
+  return input
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .trim();
+}
+
+export function inferMapPointFromAddress(
+  address: string,
+  areaZone: AreaZone
+): { mapX: number; mapY: number; matchedHint: string } {
+  const norm = normalizeVietnameseForGeo(address);
+  const houseMatch = norm.match(/(?:so\s*|nha\s*|#)?(\d{1,3})/);
+  const houseNum = houseMatch ? Number(houseMatch[1]) : null;
+
+  if (norm.includes('ngo 91') || norm.includes('ngach 91') || norm.includes('91 chua lang')) {
+    const depthOffset = houseNum ? Math.min(18, Math.round((houseNum % 40) * 0.45)) : 8;
+    return { mapX: 25, mapY: Math.max(12, 37 - depthOffset), matchedHint: 'Ngõ 91 Chùa Láng' };
+  }
+  if (norm.includes('ngo 59') || norm.includes('ngach 59') || norm.includes('59 chua lang')) {
+    const depthOffset = houseNum ? Math.min(18, Math.round((houseNum % 40) * 0.45)) : 8;
+    return { mapX: 70, mapY: Math.max(12, 46 - depthOffset), matchedHint: 'Ngõ 59 Chùa Láng' };
+  }
+  if (norm.includes('ngo 84') || norm.includes('84 chua lang')) {
+    return { mapX: 39, mapY: 63, matchedHint: 'Ngõ 84 Chùa Láng' };
+  }
+  if (norm.includes('ngo 185') || norm.includes('185 chua lang') || norm.includes('ngo 157')) {
+    return { mapX: 14, mapY: 34, matchedHint: 'Đầu phố hướng Đường Láng' };
+  }
+  if (norm.includes('ho lang')) {
+    return { mapX: 14, mapY: 75, matchedHint: 'Khu vực Hồ Láng' };
+  }
+  if (norm.includes('phao dai lang')) {
+    return { mapX: 46, mapY: 78, matchedHint: 'Pháo Đài Láng' };
+  }
+  if (norm.includes('nguyen chi thanh')) {
+    return { mapX: 88, mapY: 42, matchedHint: 'Gần Nguyễn Chí Thanh' };
+  }
+  if (norm.includes('huynh thuc khang')) {
+    return { mapX: 90, mapY: 26, matchedHint: 'Gần Huỳnh Thúc Kháng' };
+  }
+  if (norm.includes('ftu') || norm.includes('ngoai thuong')) {
+    return { mapX: 30, mapY: 38, matchedHint: 'Cạnh ĐH Ngoại thương' };
+  }
+  if (norm.includes('dav') || norm.includes('ngoai giao')) {
+    return { mapX: 55, mapY: 45, matchedHint: 'Cạnh HV Ngoại giao' };
+  }
+  if (norm.includes('vya') || norm.includes('thanh thieu nien') || norm.includes('ktx')) {
+    return { mapX: 76, mapY: 56, matchedHint: 'Gần KTX VYA' };
+  }
+
+  // Estimate along Phố Chùa Láng by street number (1 near VYA -> 185 toward Đường Láng)
+  const streetNumMatch = norm.match(/(?:so\s*)?(\d{1,3})\s*(?:pho\s*)?chua lang/);
+  if (streetNumMatch) {
+    const num = Math.max(1, Math.min(200, Number(streetNumMatch[1])));
+    const mapX = Math.max(10, Math.min(86, Math.round(82 - (num / 185) * 68)));
+    const roadY = Math.round(44 + (mapX / 100) * 14);
+    const sideOffset = num % 2 === 0 ? 4 : -4;
+    return {
+      mapX,
+      mapY: Math.max(12, Math.min(88, roadY + sideOffset)),
+      matchedHint: `Số ${num} Phố Chùa Láng`,
+    };
+  }
+
+  if (areaZone === 'Ngõ 91 - Cạnh FTU') {
+    return { mapX: 25, mapY: 28, matchedHint: 'Khu vực Ngõ 91 - FTU' };
+  }
+  if (areaZone === 'Cổng & Cạnh DAV') {
+    return { mapX: 54, mapY: 44, matchedHint: 'Khu vực Cổng DAV' };
+  }
+  if (areaZone === 'Ngõ 59 - Gần KTX VYA') {
+    return { mapX: 71, mapY: 38, matchedHint: 'Khu vực Ngõ 59 - VYA' };
+  }
+  return { mapX: 46, mapY: 55, matchedHint: 'Mặt đường Chùa Láng' };
 }
 
 export interface CampusGate {
@@ -176,6 +418,7 @@ export interface CampusGate {
   shortName: string;
   fullName: string;
   address: string;
+  logoUrl: string;
   lat: number;
   lng: number;
   mapX: number;
@@ -188,6 +431,7 @@ export const CAMPUSES: Record<CampusId, CampusGate> = {
     shortName: 'Cổng FTU',
     fullName: 'ĐH Ngoại thương (FTU)',
     address: '91 Chùa Láng, Đống Đa, Hà Nội',
+    logoUrl: '/assets/logos/ftu.png',
     lat: 21.02323,
     lng: 105.80541,
     mapX: 30,
@@ -198,6 +442,7 @@ export const CAMPUSES: Record<CampusId, CampusGate> = {
     shortName: 'Cổng DAV',
     fullName: 'Học viện Ngoại giao (DAV)',
     address: '69 Chùa Láng, Đống Đa, Hà Nội',
+    logoUrl: '/assets/logos/dav.png',
     lat: 21.02267,
     lng: 105.80758,
     mapX: 55,
@@ -208,6 +453,7 @@ export const CAMPUSES: Record<CampusId, CampusGate> = {
     shortName: 'Cổng VYA',
     fullName: 'Học viện Thanh thiếu niên (VYA)',
     address: '3-5 Chùa Láng, Đống Đa, Hà Nội',
+    logoUrl: '/assets/logos/vya.png',
     lat: 21.02175,
     lng: 105.80915,
     mapX: 77,

@@ -3,6 +3,7 @@ import {
   Dices,
   ExternalLink,
   Navigation,
+  RotateCcw,
   Snowflake,
   X,
 } from 'lucide-react';
@@ -13,12 +14,15 @@ import {
   formatPriceVnd,
   getEateryBusynessAtHour,
   getGoogleMapsWalkingUrl,
+  isEateryOpenAtTime,
 } from '../data/chuaLangData';
 
 interface DecideForMeModalProps {
   eateries: Eatery[];
   activeCampus: CampusId;
   selectedHour: number;
+  deviceNow: Date;
+  deviceClockText: string;
   onClose: () => void;
   onOpenDetail: (eatery: Eatery) => void;
 }
@@ -27,27 +31,45 @@ export const DecideForMeModal: React.FC<DecideForMeModalProps> = ({
   eateries,
   activeCampus,
   selectedHour,
+  deviceNow,
+  deviceClockText,
   onClose,
   onOpenDetail,
 }) => {
-  const [maxBudget, setMaxBudget] = useState<number>(25000);
+  const hasOpenAtDeviceTime = useMemo(
+    () => eateries.some((e) => !e.hasWarningAlert && isEateryOpenAtTime(e, deviceNow)),
+    [eateries, deviceNow]
+  );
+
+  const [maxBudget, setMaxBudget] = useState<number>(35000);
   const [maxWalkMin, setMaxWalkMin] = useState<number>(5);
   const [requireAC, setRequireAC] = useState<boolean>(false);
   const [avoidCrowded, setAvoidCrowded] = useState<boolean>(true);
+  const [openOnly, setOpenOnly] = useState<boolean>(() => hasOpenAtDeviceTime);
   const [pickedIndex, setPickedIndex] = useState<number>(0);
 
   const candidates = useMemo(() => {
     return eateries.filter((e) => {
       if (e.hasWarningAlert) return false;
       const busy = getEateryBusynessAtHour(e, selectedHour);
-      if (busy === 'Đóng cửa') return false;
+      if (openOnly && !isEateryOpenAtTime(e, deviceNow)) return false;
       if (e.priceMin > maxBudget) return false;
       if (e.walkMinutes[activeCampus] > maxWalkMin) return false;
       if (requireAC && !e.hasAC) return false;
       if (avoidCrowded && busy === 'Quá tải') return false;
       return true;
     });
-  }, [eateries, maxBudget, maxWalkMin, requireAC, avoidCrowded, activeCampus, selectedHour]);
+  }, [
+    eateries,
+    maxBudget,
+    maxWalkMin,
+    requireAC,
+    avoidCrowded,
+    openOnly,
+    activeCampus,
+    selectedHour,
+    deviceNow,
+  ]);
 
   const picked = candidates.length > 0 ? candidates[pickedIndex % candidates.length] : null;
 
@@ -60,14 +82,23 @@ export const DecideForMeModal: React.FC<DecideForMeModalProps> = ({
     setPickedIndex(next);
   };
 
+  const handleResetFilters = () => {
+    setMaxBudget(200000);
+    setMaxWalkMin(30);
+    setRequireAC(false);
+    setAvoidCrowded(false);
+    setOpenOnly(false);
+    setPickedIndex(0);
+  };
+
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#1C1917]/50 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[#1C1917]/55 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="decide-title"
     >
-      <div className="bg-white w-full max-w-lg rounded-2xl border border-[#E5DFD7] overflow-hidden">
+      <div className="bg-white w-full max-w-lg rounded-2xl border border-[#E5DFD7] overflow-hidden shadow-xl">
         <div className="px-5 py-4 border-b border-[#E5DFD7] bg-[#FAF8F5] flex items-center justify-between">
           <div>
             <h2 id="decide-title" className="font-display text-lg font-bold text-[#1C1917]">
@@ -88,6 +119,18 @@ export const DecideForMeModal: React.FC<DecideForMeModalProps> = ({
         </div>
 
         <div className="p-5 space-y-4">
+          {hasOpenAtDeviceTime ? (
+            <div className="px-3 py-2 rounded-lg bg-[#FAF8F5] border border-[#E5DFD7] text-[11px] text-[#57534E] tabular-nums">
+              {openOnly
+                ? `Đang lọc quán mở cửa theo thời gian hiện tại của bạn (${deviceClockText}).`
+                : `Thời gian hiện tại trên máy của bạn: ${deviceClockText}.`}
+            </div>
+          ) : (
+            <div className="px-3 py-2 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] text-[11px] text-[#92400E] tabular-nums">
+              Hiện tại trên máy của bạn là {deviceClockText} — đa số quán đã đóng cửa, đang gợi ý theo toàn bộ danh sách quanh {CAMPUSES[activeCampus].shortName}.
+            </div>
+          )}
+
           {/* Quick constraints */}
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -123,11 +166,12 @@ export const DecideForMeModal: React.FC<DecideForMeModalProps> = ({
                 <option value={3}>≤ 3 phút (Rất gần)</option>
                 <option value={5}>≤ 5 phút</option>
                 <option value={10}>≤ 10 phút</option>
+                <option value={30}>Không giới hạn</option>
               </select>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-4 text-xs text-[#1C1917]">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#1C1917]">
             <label className="inline-flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
@@ -152,6 +196,18 @@ export const DecideForMeModal: React.FC<DecideForMeModalProps> = ({
               />
               <span>Né quán đang quá tải</span>
             </label>
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={openOnly}
+                onChange={(e) => {
+                  setOpenOnly(e.target.checked);
+                  setPickedIndex(0);
+                }}
+                className="accent-[#EE3E2B]"
+              />
+              <span>Chỉ quán đang mở</span>
+            </label>
           </div>
 
           {/* Result Box */}
@@ -171,7 +227,9 @@ export const DecideForMeModal: React.FC<DecideForMeModalProps> = ({
                 </div>
                 <div className="text-right tabular-nums shrink-0">
                   <div className="font-mono text-sm font-bold text-[#EE3E2B]">
-                    {picked.walkMinutes[activeCampus]} phút
+                    {picked.walkMinutes[activeCampus] >= 16
+                      ? '>15 phút'
+                      : `${picked.walkMinutes[activeCampus]} phút`}
                   </div>
                   <div className="text-xs text-[#57534E]">
                     {formatPriceVnd(picked.priceMin)}–{formatPriceVnd(picked.priceMax)}
@@ -218,8 +276,18 @@ export const DecideForMeModal: React.FC<DecideForMeModalProps> = ({
               </div>
             </div>
           ) : (
-            <div className="p-4 rounded-xl border border-dashed border-[#E5DFD7] text-center text-xs text-[#57534E]">
-              Không có quán nào khớp cả 4 tiêu chí. Hãy thử nới lỏng ngân sách hoặc thời gian đi bộ!
+            <div className="p-4 rounded-xl border border-dashed border-[#E5DFD7] text-center space-y-2.5">
+              <p className="text-xs text-[#57534E]">
+                Chưa có quán nào khớp toàn bộ tiêu chí đang bật. Hãy thử nới lỏng ngân sách, thời gian đi bộ hoặc tắt lọc giờ mở cửa!
+              </p>
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF8F5] border border-[#E5DFD7] rounded-lg text-xs font-semibold text-[#1C1917] hover:bg-[#F2EEE9] cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Mở rộng tất cả điều kiện</span>
+              </button>
             </div>
           )}
 

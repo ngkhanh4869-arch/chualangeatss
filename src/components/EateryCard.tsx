@@ -10,9 +10,11 @@ import {
 import {
   CAMPUSES,
   CampusId,
+  CrowdCheckin,
   Eatery,
   formatPriceVnd,
   getEateryBusynessAtHour,
+  getEffectiveEateryBusyness,
   getGoogleMapsWalkingUrl,
 } from '../data/chuaLangData';
 
@@ -20,6 +22,9 @@ interface EateryCardProps {
   eatery: Eatery;
   activeCampus: CampusId;
   selectedHour: number;
+  deviceDefaultHour?: number;
+  liveCheckin?: CrowdCheckin;
+  nowMs?: number;
   isSelected: boolean;
   isBookmarked: boolean;
   onSelect: (eatery: Eatery) => void;
@@ -31,6 +36,9 @@ export const EateryCard: React.FC<EateryCardProps> = ({
   eatery,
   activeCampus,
   selectedHour,
+  deviceDefaultHour,
+  liveCheckin,
+  nowMs,
   isSelected,
   isBookmarked,
   onSelect,
@@ -39,7 +47,11 @@ export const EateryCard: React.FC<EateryCardProps> = ({
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
   const walkMin = eatery.walkMinutes[activeCampus];
-  const busyStatus = getEateryBusynessAtHour(eatery, selectedHour);
+  const effectiveBusy =
+    deviceDefaultHour !== undefined
+      ? getEffectiveEateryBusyness(eatery, selectedHour, deviceDefaultHour, liveCheckin, nowMs)
+      : { level: getEateryBusynessAtHour(eatery, selectedHour), isLive: false };
+  const busyStatus = effectiveBusy.level;
 
   const busyTextClass =
     busyStatus === 'Vắng khách'
@@ -71,9 +83,7 @@ export const EateryCard: React.FC<EateryCardProps> = ({
             alt={eatery.name}
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
-            className={`w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300 ${
-              busyStatus === 'Đóng cửa' ? 'opacity-70 grayscale-[35%]' : ''
-            }`}
+            className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
           />
         ) : (
           <div className="w-full h-full p-5 flex flex-col justify-between bg-gradient-to-br from-[#F7F3EC] to-[#EAE3D7]">
@@ -125,7 +135,7 @@ export const EateryCard: React.FC<EateryCardProps> = ({
               {formatPriceVnd(eatery.priceMin)}–{formatPriceVnd(eatery.priceMax)}
             </span>
             <span className="font-mono text-xs font-semibold text-[#1C1917] tabular-nums">
-              {walkMin}p từ {CAMPUSES[activeCampus].shortName}
+              {walkMin >= 16 ? '>15p' : `${walkMin}p`} từ {CAMPUSES[activeCampus].shortName}
             </span>
           </div>
 
@@ -139,7 +149,17 @@ export const EateryCard: React.FC<EateryCardProps> = ({
               Nhanh {eatery.speedScore.toFixed(1)}★
             </span>
             <span aria-hidden="true">·</span>
-            <span className={`font-semibold ${busyTextClass}`}>{busyStatus}</span>
+            <span className={`font-semibold inline-flex items-center gap-1 ${busyTextClass}`}>
+              {busyStatus}
+              {effectiveBusy.isLive && (
+                <span
+                  title={`Cập nhật trực tiếp ${effectiveBusy.minutesAgo === 0 ? 'vừa xong' : `${effectiveBusy.minutesAgo} phút trước`}`}
+                  className="font-mono text-[10px] px-1 py-px rounded bg-[#15803D]/10 text-[#15803D]"
+                >
+                  Live
+                </span>
+              )}
+            </span>
             {eatery.hasAC && (
               <>
                 <span aria-hidden="true">·</span>
@@ -166,7 +186,7 @@ export const EateryCard: React.FC<EateryCardProps> = ({
             onClick={() => onOpenDetail(eatery)}
             className="text-xs font-semibold text-[#1C1917] hover:text-[#EE3E2B] transition-colors cursor-pointer py-1"
           >
-            Xem thực đơn & Đánh giá ({eatery.reviewCount})
+            Xem thực đơn & Đánh giá
           </button>
           <a
             href={getGoogleMapsWalkingUrl(activeCampus, eatery)}

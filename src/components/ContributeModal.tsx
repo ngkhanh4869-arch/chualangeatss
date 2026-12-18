@@ -1,67 +1,263 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
-import { CheckCircle2, PlusCircle, Store, X } from 'lucide-react';
-import { AreaZone, EateryCategory } from '../data/chuaLangData';
 import {
-  ComboSubmissionItem,
-  fetchMyComboSubmissions,
+  Camera,
+  CheckCircle2,
+  FileImage,
+  Loader2,
+  LocateFixed,
+  MapPin,
+  Pencil,
+  PlusCircle,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  AreaZone,
+  CAMPUSES,
+  CampusId,
+  computeCoordsFromMapPoint,
+  Eatery,
+  EateryCategory,
+  inferMapPointFromAddress,
+  inferZoneAndAddressFromMapPoint,
+  mapPointFromLatLng,
+} from '../data/chuaLangData';
+import { compressImageFile } from '../lib/imageUtils';
+import {
   submitNewEatery,
-  submitVendorCombo,
+  updateMyEatery,
+  ZONE_DEFAULT_PINS,
 } from '../services/langFoodService';
 
 interface ContributeModalProps {
   user: User | null;
+  editingEatery?: Eatery | null;
   onClose: () => void;
   onSignIn: () => void;
   onEateryCreated: (eateryId: string) => void;
+  onEateryUpdated?: (eateryId: string) => void;
 }
 
 export const ContributeModal: React.FC<ContributeModalProps> = ({
   user,
+  editingEatery = null,
   onClose,
   onSignIn,
   onEateryCreated,
+  onEateryUpdated,
 }) => {
-  const [tab, setTab] = useState<'eatery' | 'combo'>('eatery');
+  const isEditing = Boolean(editingEatery);
 
-  // New Eatery State
-  const [name, setName] = useState('');
-  const [category, setCategory] = useState<EateryCategory>('Cơm & Xôi');
-  const [areaZone, setAreaZone] = useState<AreaZone>('Ngõ 91 - Cạnh FTU');
-  const [address, setAddress] = useState('');
-  const [priceMin, setPriceMin] = useState('20000');
-  const [priceMax, setPriceMax] = useState('30000');
-  const [signatureDish, setSignatureDish] = useState('');
-  const [hasAC, setHasAC] = useState(false);
-  const [isFastTakeaway, setIsFastTakeaway] = useState(true);
+  const [name, setName] = useState(editingEatery?.name || '');
+  const [category, setCategory] = useState<EateryCategory>(
+    editingEatery?.category || 'Cơm & Xôi'
+  );
+  const [areaZone, setAreaZone] = useState<AreaZone>(
+    editingEatery?.areaZone || 'Ngõ 91 - Cạnh FTU'
+  );
+  const [address, setAddress] = useState(editingEatery?.address || '');
+  const [priceMin, setPriceMin] = useState(String(editingEatery?.priceMin ?? 20000));
+  const [priceMax, setPriceMax] = useState(String(editingEatery?.priceMax ?? 35000));
+  const [signatureDish, setSignatureDish] = useState(editingEatery?.signatureDish || '');
+  const [hasAC, setHasAC] = useState(Boolean(editingEatery?.hasAC));
+  const [isFastTakeaway, setIsFastTakeaway] = useState(
+    editingEatery ? editingEatery.isFastTakeaway : true
+  );
+  const [foodImages, setFoodImages] = useState<string[]>(editingEatery?.foodImages || []);
+  const [menuImages, setMenuImages] = useState<string[]>(editingEatery?.menuImages || []);
+
+  const [pinPos, setPinPos] = useState<{ mapX: number; mapY: number }>(() =>
+    editingEatery
+      ? { mapX: editingEatery.mapX, mapY: editingEatery.mapY }
+      : ZONE_DEFAULT_PINS['Ngõ 91 - Cạnh FTU']
+  );
+  const [pinSource, setPinSource] = useState<'address' | 'gps' | 'manual'>(
+    editingEatery ? 'manual' : 'address'
+  );
+  const [pinHint, setPinHint] = useState<string>(() =>
+    editingEatery
+      ? 'Đang dùng vị trí đã lưu của quán'
+      : 'Tự động đặt theo khu vực đã chọn'
+  );
+  const [locatingGps, setLocatingGps] = useState<boolean>(false);
+  const [locationConsentOpen, setLocationConsentOpen] = useState<boolean>(false);
+  const [gpsFeedback, setGpsFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [draggingPin, setDraggingPin] = useState<boolean>(false);
+  const miniMapRef = useRef<HTMLDivElement>(null);
+
+  const [uploadingImages, setUploadingImages] = useState(false);
   const [eaterySaving, setEaterySaving] = useState(false);
   const [eateryMsg, setEateryMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  // Vendor Combo State
-  const [vendorName, setVendorName] = useState('');
-  const [contactName, setContactName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [comboTitle, setComboTitle] = useState('');
-  const [comboPrice, setComboPrice] = useState('25000');
-  const [vendorAddress, setVendorAddress] = useState('');
-  const [comboSaving, setComboSaving] = useState(false);
-  const [comboMsg, setComboMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
-  const [mySubmissions, setMySubmissions] = useState<ComboSubmissionItem[]>([]);
-
   useEffect(() => {
-    if (!user || tab !== 'combo') return;
-    let cancelled = false;
-    fetchMyComboSubmissions(user.uid)
-      .then((list) => {
-        if (!cancelled) setMySubmissions(list);
-      })
-      .catch(() => {
-        // handled by service
+    if (editingEatery) {
+      setName(editingEatery.name);
+      setCategory(editingEatery.category);
+      setAreaZone(editingEatery.areaZone);
+      setAddress(editingEatery.address);
+      setPriceMin(String(editingEatery.priceMin));
+      setPriceMax(String(editingEatery.priceMax));
+      setSignatureDish(editingEatery.signatureDish);
+      setHasAC(editingEatery.hasAC);
+      setIsFastTakeaway(editingEatery.isFastTakeaway);
+      setFoodImages(editingEatery.foodImages || []);
+      setMenuImages(editingEatery.menuImages || []);
+      setPinPos({ mapX: editingEatery.mapX, mapY: editingEatery.mapY });
+      setPinSource('manual');
+      setPinHint('Đang dùng vị trí đã lưu của quán');
+      setGpsFeedback(null);
+    }
+  }, [editingEatery]);
+
+  const syncPinFromAddress = (nextAddress: string, nextZone: AreaZone) => {
+    const inferred = inferMapPointFromAddress(nextAddress, nextZone);
+    setPinPos({ mapX: inferred.mapX, mapY: inferred.mapY });
+    setPinHint(`Tự động ghim theo: ${inferred.matchedHint}`);
+  };
+
+  const requestGeolocationNow = () => {
+    if (!navigator.geolocation) {
+      setGpsFeedback({
+        type: 'err',
+        text: 'Trình duyệt của bạn không hỗ trợ định vị GPS. Hãy nhập địa chỉ để tự động ghim.',
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [user, tab]);
+      return;
+    }
+
+    setLocationConsentOpen(false);
+    setLocatingGps(true);
+    setGpsFeedback(null);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const mapped = mapPointFromLatLng(
+          position.coords.latitude,
+          position.coords.longitude
+        );
+        if (!mapped.isWithinChuaLang) {
+          setGpsFeedback({
+            type: 'err',
+            text: 'Vị trí hiện tại của bạn đang ở ngoài khu vực Chùa Láng — hệ thống sẽ tiếp tục ghim theo địa chỉ bạn nhập.',
+          });
+          setLocatingGps(false);
+          return;
+        }
+        const suggestion = inferZoneAndAddressFromMapPoint(mapped.mapX, mapped.mapY);
+        setPinPos({ mapX: mapped.mapX, mapY: mapped.mapY });
+        setPinSource('gps');
+        setAreaZone(suggestion.areaZone);
+        if (!address.trim()) {
+          setAddress(suggestion.suggestedAddress);
+        }
+        setPinHint('Đã tự động ghim theo vị trí hiện tại của bạn');
+        setGpsFeedback({
+          type: 'ok',
+          text: 'Đã lấy vị trí hiện tại, tự động đặt ghim và cập nhật khu vực quán!',
+        });
+        setLocatingGps(false);
+      },
+      (err) => {
+        const denied = err.code === err.PERMISSION_DENIED;
+        setGpsFeedback({
+          type: 'err',
+          text: denied
+            ? 'Trình duyệt hoặc khung xem trước hiện đang từ chối quyền vị trí. Hãy bấm biểu tượng ổ khóa trên thanh địa chỉ để cho phép Vị trí (hoặc tải lại trang), hoặc nhập địa chỉ để tự ghim.'
+            : 'Không lấy được tín hiệu vị trí hiện tại. Hệ thống sẽ tự động ghim theo địa chỉ bạn nhập.',
+        });
+        setLocatingGps(false);
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
+    );
+  };
+
+  const handleUseCurrentLocation = async () => {
+    if (!navigator.geolocation) {
+      setGpsFeedback({
+        type: 'err',
+        text: 'Trình duyệt của bạn không hỗ trợ định vị GPS. Hãy nhập địa chỉ để tự động ghim.',
+      });
+      return;
+    }
+
+    try {
+      if (navigator.permissions?.query) {
+        const status = await navigator.permissions.query({
+          name: 'geolocation' as PermissionName,
+        });
+        if (status.state === 'granted') {
+          requestGeolocationNow();
+          return;
+        }
+      }
+    } catch {
+      // Fallback to showing consent pop-up dialog
+    }
+
+    setLocationConsentOpen(true);
+  };
+
+  const updatePinFromPointer = (clientX: number, clientY: number) => {
+    const rect = miniMapRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) return;
+    const rawX = ((clientX - rect.left) / rect.width) * 100;
+    const rawY = ((clientY - rect.top) / rect.height) * 100;
+    const mapX = Math.max(6, Math.min(94, Math.round(rawX)));
+    const mapY = Math.max(6, Math.min(94, Math.round(rawY)));
+    setPinPos({ mapX, mapY });
+    setPinSource('manual');
+    setPinHint('Đã tinh chỉnh vị trí trên bản đồ');
+    setGpsFeedback(null);
+  };
+
+  const estimatedGeo = computeCoordsFromMapPoint(pinPos.mapX, pinPos.mapY);
+
+  const handleUploadImages = async (
+    files: FileList | null,
+    target: 'food' | 'menu'
+  ) => {
+    if (!files || files.length === 0) return;
+    const maxCount = target === 'food' ? 2 : 3;
+    const current = target === 'food' ? foodImages : menuImages;
+    const remaining = maxCount - current.length;
+    if (remaining <= 0) {
+      setEateryMsg({
+        type: 'err',
+        text:
+          target === 'food'
+            ? 'Chỉ tải tối đa 2 bức ảnh đồ ăn.'
+            : 'Chỉ tải tối đa 3 bức ảnh thực đơn.',
+      });
+      return;
+    }
+
+    const pickedFiles = Array.from(files).slice(0, remaining);
+    setUploadingImages(true);
+    setEateryMsg(null);
+    try {
+      const encoded = await Promise.all(pickedFiles.map((f) => compressImageFile(f)));
+      if (target === 'food') {
+        setFoodImages((prev) => [...prev, ...encoded].slice(0, 2));
+      } else {
+        setMenuImages((prev) => [...prev, ...encoded].slice(0, 3));
+      }
+      if (files.length > remaining) {
+        setEateryMsg({
+          type: 'err',
+          text:
+            target === 'food'
+              ? 'Đã giữ tối đa 2 ảnh đồ ăn đầu tiên.'
+              : 'Đã giữ tối đa 3 ảnh thực đơn đầu tiên.',
+        });
+      }
+    } catch (err) {
+      setEateryMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Không thể xử lý ảnh đã chọn.',
+      });
+    } finally {
+      setUploadingImages(false);
+    }
+  };
 
   const handleSubmitEatery = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,14 +266,17 @@ export const ContributeModal: React.FC<ContributeModalProps> = ({
       return;
     }
     if (name.trim().length < 2 || address.trim().length < 3 || signatureDish.trim().length < 2) {
-      setEateryMsg({ type: 'err', text: 'Vui lòng điền đầy đủ tên quán, địa chỉ và món đặc trưng.' });
+      setEateryMsg({
+        type: 'err',
+        text: 'Vui lòng điền đầy đủ tên quán, địa chỉ cụ thể và món nổi bật.',
+      });
       return;
     }
 
     setEaterySaving(true);
     setEateryMsg(null);
     try {
-      const id = await submitNewEatery({
+      const payload = {
         name,
         category,
         address,
@@ -87,136 +286,94 @@ export const ContributeModal: React.FC<ContributeModalProps> = ({
         hasAC,
         isFastTakeaway,
         signatureDish,
-      });
-      setEateryMsg({ type: 'ok', text: 'Đã thêm quán mới lên bản đồ Chùa Láng!' });
-      setName('');
-      setAddress('');
-      setSignatureDish('');
-      onEateryCreated(id);
+        mapX: pinPos.mapX,
+        mapY: pinPos.mapY,
+        foodImages,
+        menuImages,
+      };
+
+      if (editingEatery) {
+        await updateMyEatery(editingEatery.id, payload);
+        setEateryMsg({ type: 'ok', text: 'Đã cập nhật thông tin quán!' });
+        onEateryUpdated?.(editingEatery.id);
+      } else {
+        const id = await submitNewEatery(payload);
+        setEateryMsg({ type: 'ok', text: 'Đã đăng tải quán mới lên bản đồ Chùa Láng!' });
+        setName('');
+        setAddress('');
+        setSignatureDish('');
+        setFoodImages([]);
+        setMenuImages([]);
+        onEateryCreated(id);
+      }
     } catch (err) {
       setEateryMsg({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Không thể lưu quán mới.',
+        text:
+          err instanceof Error
+            ? err.message
+            : isEditing
+            ? 'Không thể cập nhật thông tin quán lúc này.'
+            : 'Không thể đăng tải quán mới lúc này.',
       });
     } finally {
       setEaterySaving(false);
     }
   };
 
-  const handleSubmitCombo = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!user) {
-      onSignIn();
-      return;
-    }
-    if (
-      vendorName.trim().length < 2 ||
-      contactName.trim().length < 2 ||
-      phone.trim().length < 8 ||
-      comboTitle.trim().length < 4
-    ) {
-      setComboMsg({
-        type: 'err',
-        text: 'Vui lòng điền đầy đủ tên quán, người liên hệ, số điện thoại (≥ 8 số) và tên Combo.',
-      });
-      return;
-    }
-
-    setComboSaving(true);
-    setComboMsg(null);
-    try {
-      await submitVendorCombo({
-        eateryName: vendorName,
-        contactName,
-        phone,
-        comboTitle,
-        comboPrice: Number(comboPrice) || 25000,
-        address: vendorAddress || 'Chùa Láng, Đống Đa',
-      });
-      setComboMsg({ type: 'ok', text: 'Đã gửi đăng ký Combo Sinh Viên thành công!' });
-      setVendorName('');
-      setComboTitle('');
-      const refreshed = await fetchMyComboSubmissions(user.uid);
-      setMySubmissions(refreshed);
-    } catch (err) {
-      setComboMsg({
-        type: 'err',
-        text: err instanceof Error ? err.message : 'Không thể gửi đăng ký Combo.',
-      });
-    } finally {
-      setComboSaving(false);
-    }
-  };
-
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#1C1917]/50 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[#1C1917]/55 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="contribute-title"
     >
-      <div className="bg-white w-full max-w-xl rounded-2xl border border-[#E5DFD7] overflow-hidden max-h-[90vh] flex flex-col">
+      <div className="bg-white w-full max-w-2xl rounded-2xl border border-[#E5DFD7] overflow-hidden max-h-[92vh] flex flex-col shadow-xl">
         <div className="px-5 py-4 border-b border-[#E5DFD7] bg-[#FAF8F5] flex items-center justify-between">
           <div>
-            <h2 id="contribute-title" className="font-display text-lg font-bold text-[#1C1917]">
-              Đóng góp Quán & Hợp tác Combo Sinh Viên
+            <h2
+              id="contribute-title"
+              className="font-display text-lg font-bold text-[#1C1917] flex items-center gap-2"
+            >
+              {isEditing ? (
+                <Pencil className="w-4 h-4 text-[#2D6A3E]" />
+              ) : (
+                <PlusCircle className="w-4 h-4 text-[#EE3E2B]" />
+              )}
+              <span>{isEditing ? 'Chỉnh sửa thông tin quán' : 'Đăng tải quán ăn mới'}</span>
             </h2>
-            <p className="text-xs text-[#57534E]">
-              Giúp cộng đồng phát hiện quán ngon trong ngõ hoặc đăng ký gói ưu đãi sinh viên
+            <p className="text-xs text-[#57534E] mt-0.5">
+              {isEditing
+                ? 'Cập nhật lại vị trí ghim trên bản đồ, giá món ăn hoặc ảnh thực tế của quán'
+                : 'Sinh viên chia sẻ quán ngon quanh FTU, DAV, VYA kèm vị trí ghim chính xác & ảnh thực tế'}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Đóng cửa sổ đóng góp"
+            aria-label="Đóng cửa sổ đăng tải quán"
             className="p-2 rounded-lg text-[#57534E] hover:bg-[#EAE4DC] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Segmented Tab */}
-        <div className="px-5 pt-4">
-          <div className="grid grid-cols-2 gap-1 p-1 bg-[#F2EEE9] rounded-lg text-xs font-semibold">
-            <button
-              type="button"
-              onClick={() => setTab('eatery')}
-              className={`py-2 px-3 rounded-md inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                tab === 'eatery' ? 'bg-white text-[#1C1917] shadow-xs' : 'text-[#57534E]'
-              }`}
-            >
-              <PlusCircle className="w-3.5 h-3.5" />
-              <span>Đề xuất quán trong ngõ</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('combo')}
-              className={`py-2 px-3 rounded-md inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
-                tab === 'combo' ? 'bg-white text-[#1C1917] shadow-xs' : 'text-[#57534E]'
-              }`}
-            >
-              <Store className="w-3.5 h-3.5" />
-              <span>Chủ quán đăng ký Combo SV</span>
-            </button>
-          </div>
-        </div>
-
         <div className="p-5 overflow-y-auto flex-1">
           {!user ? (
             <div className="py-8 text-center space-y-3">
               <p className="text-sm text-[#57534E]">
-                Vui lòng đăng nhập bằng tài khoản Google để gửi quán ăn mới hoặc đăng ký gói hiển thị Combo Sinh Viên.
+                Vui lòng đăng nhập bằng tài khoản Google để đăng tải quán ăn mới cho cộng đồng sinh viên Chùa Láng.
               </p>
               <button
                 type="button"
                 onClick={onSignIn}
                 className="px-4 py-2 bg-[#EE3E2B] text-white text-xs font-semibold rounded-lg hover:bg-[#D63322] cursor-pointer"
               >
-                Đăng nhập Sinh viên / Chủ quán
+                Đăng nhập Sinh viên
               </button>
             </div>
-          ) : tab === 'eatery' ? (
-            <form onSubmit={handleSubmitEatery} className="space-y-3.5 text-xs">
+          ) : (
+            <form onSubmit={handleSubmitEatery} className="space-y-4 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-medium text-[#57534E] mb-1">Tên quán ăn *</label>
@@ -227,15 +384,17 @@ export const ContributeModal: React.FC<ContributeModalProps> = ({
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Ví dụ: Bún bò Huế Cô Lan"
-                    className="w-full px-3 py-2 border border-[#E5DFD7] rounded-lg"
+                    className="w-full px-3 py-2 border border-[#E5DFD7] rounded-lg focus:outline-none focus:border-[#EE3E2B]"
                   />
                 </div>
                 <div>
-                  <label className="block font-medium text-[#57534E] mb-1">Phân loại món *</label>
+                  <label className="block font-medium text-[#57534E] mb-1">
+                    Loại món (Cơm & Xôi, Bún...) *
+                  </label>
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value as EateryCategory)}
-                    className="w-full px-3 py-2 border border-[#E5DFD7] rounded-lg bg-white"
+                    className="w-full px-3 py-2 border border-[#E5DFD7] rounded-lg bg-white focus:outline-none focus:border-[#EE3E2B]"
                   >
                     <option value="Cơm & Xôi">Cơm & Xôi</option>
                     <option value="Bún & Phở">Bún & Phở</option>
@@ -251,8 +410,14 @@ export const ContributeModal: React.FC<ContributeModalProps> = ({
                   <label className="block font-medium text-[#57534E] mb-1">Khu vực Chùa Láng *</label>
                   <select
                     value={areaZone}
-                    onChange={(e) => setAreaZone(e.target.value as AreaZone)}
-                    className="w-full px-3 py-2 border border-[#E5DFD7] rounded-lg bg-white"
+                    onChange={(e) => {
+                      const nextZone = e.target.value as AreaZone;
+                      setAreaZone(nextZone);
+                      if (pinSource === 'address') {
+                        syncPinFromAddress(address, nextZone);
+                      }
+                    }}
+                    className="w-full px-3 py-2 border border-[#E5DFD7] rounded-lg bg-white focus:outline-none focus:border-[#EE3E2B]"
                   >
                     <option value="Ngõ 91 - Cạnh FTU">Ngõ 91 - Cạnh FTU</option>
                     <option value="Cổng & Cạnh DAV">Cổng & Cạnh DAV</option>
@@ -267,9 +432,15 @@ export const ContributeModal: React.FC<ContributeModalProps> = ({
                     required
                     maxLength={160}
                     value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    placeholder="Số nhà, ngách cụ thể..."
-                    className="w-full px-3 py-2 border border-[#E5DFD7] rounded-lg"
+                    onChange={(e) => {
+                      const nextAddr = e.target.value;
+                      setAddress(nextAddr);
+                      if (pinSource === 'address') {
+                        syncPinFromAddress(nextAddr, areaZone);
+                      }
+                    }}
+                    placeholder="Số nhà, ngõ ngách cụ thể (ví dụ: Số 15 Ngõ 91 Chùa Láng)..."
+                    className="w-full px-3 py-2 border border-[#E5DFD7] rounded-lg focus:outline-none focus:border-[#EE3E2B]"
                   />
                 </div>
               </div>
@@ -284,7 +455,7 @@ export const ContributeModal: React.FC<ContributeModalProps> = ({
                     step={1000}
                     value={priceMin}
                     onChange={(e) => setPriceMin(e.target.value)}
-                    className="w-full px-3 py-2 border border-[#E5DFD7] rounded-lg tabular-nums"
+                    className="w-full px-3 py-2 border border-[#E5DFD7] rounded-lg tabular-nums focus:outline-none focus:border-[#EE3E2B]"
                   />
                 </div>
                 <div>
@@ -296,7 +467,7 @@ export const ContributeModal: React.FC<ContributeModalProps> = ({
                     step={1000}
                     value={priceMax}
                     onChange={(e) => setPriceMax(e.target.value)}
-                    className="w-full px-3 py-2 border border-[#E5DFD7] rounded-lg tabular-nums"
+                    className="w-full px-3 py-2 border border-[#E5DFD7] rounded-lg tabular-nums focus:outline-none focus:border-[#EE3E2B]"
                   />
                 </div>
                 <div className="col-span-2 sm:col-span-1">
@@ -308,8 +479,278 @@ export const ContributeModal: React.FC<ContributeModalProps> = ({
                     value={signatureDish}
                     onChange={(e) => setSignatureDish(e.target.value)}
                     placeholder="Bún bò · 25k"
-                    className="w-full px-3 py-2 border border-[#E5DFD7] rounded-lg"
+                    className="w-full px-3 py-2 border border-[#E5DFD7] rounded-lg focus:outline-none focus:border-[#EE3E2B]"
                   />
+                </div>
+              </div>
+
+              {/* Auto-Located Map Pin Preview + Current Location Button */}
+              <div className="p-3 rounded-xl bg-[#FAF8F5] border border-[#E5DFD7] space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="font-semibold text-[#1C1917] flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-[#EE3E2B]" />
+                      <span>Vị trí quán trên bản đồ Chùa Láng</span>
+                    </span>
+                    <p className="text-[11px] text-[#57534E] mt-0.5">{pinHint}</p>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {pinSource !== 'address' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPinSource('address');
+                          setGpsFeedback(null);
+                          syncPinFromAddress(address, areaZone);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-white border border-[#D6CFC4] text-[#1C1917] hover:border-[#EE3E2B] transition-colors cursor-pointer"
+                      >
+                        Ghim theo địa chỉ
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={locatingGps}
+                      onClick={handleUseCurrentLocation}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-[#2D6A3E] text-white hover:bg-[#235431] disabled:opacity-60 transition-colors cursor-pointer"
+                    >
+                      {locatingGps ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <LocateFixed className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {locatingGps ? 'Đang lấy vị trí...' : 'Vị trí hiện tại của bạn'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {gpsFeedback && (
+                  <p
+                    className={`text-[11px] font-medium ${
+                      gpsFeedback.type === 'ok' ? 'text-[#15803D]' : 'text-[#B45309]'
+                    }`}
+                  >
+                    {gpsFeedback.text}
+                  </p>
+                )}
+
+                <div
+                  ref={miniMapRef}
+                  onPointerDown={(ev) => {
+                    ev.currentTarget.setPointerCapture(ev.pointerId);
+                    setDraggingPin(true);
+                    updatePinFromPointer(ev.clientX, ev.clientY);
+                  }}
+                  onPointerMove={(ev) => {
+                    if (!draggingPin) return;
+                    updatePinFromPointer(ev.clientX, ev.clientY);
+                  }}
+                  onPointerUp={(ev) => {
+                    if (ev.currentTarget.hasPointerCapture(ev.pointerId)) {
+                      ev.currentTarget.releasePointerCapture(ev.pointerId);
+                    }
+                    setDraggingPin(false);
+                  }}
+                  onPointerCancel={() => setDraggingPin(false)}
+                  role="application"
+                  aria-label="Xem trước và tinh chỉnh vị trí quán trên bản đồ Chùa Láng"
+                  className="relative w-full aspect-[1.25/1] max-h-52 mx-auto rounded-lg border border-[#D6CFC4] bg-[#F5F2EC] overflow-hidden select-none cursor-crosshair touch-none"
+                >
+                  <svg
+                    viewBox="0 0 100 100"
+                    preserveAspectRatio="none"
+                    className="absolute inset-0 w-full h-full pointer-events-none"
+                    aria-hidden="true"
+                  >
+                    <rect x="0" y="0" width="100" height="100" fill="#F5F2EC" />
+                    <rect x="6" y="8" width="22" height="32" rx="2" fill="#EDE8DF" />
+                    <rect x="33" y="8" width="32" height="32" rx="2" fill="#EDE8DF" />
+                    <rect x="70" y="8" width="15" height="32" rx="2" fill="#EDE8DF" />
+                    <rect x="6" y="57" width="30" height="35" rx="2" fill="#EDE8DF" />
+                    <rect x="42" y="57" width="30" height="35" rx="2" fill="#EDE8DF" />
+                    <rect x="76" y="62" width="15" height="30" rx="2" fill="#EDE8DF" />
+                    <ellipse cx="14" cy="76" rx="6.5" ry="7.8" fill="#DCE8EE" />
+                    <text x="14" y="77" textAnchor="middle" fontSize="2.5" fill="#47667A" fontWeight="700">
+                      Hồ Láng
+                    </text>
+
+                    <path d="M 0 44 Q 40 47 93 57.5" stroke="#FFFFFF" strokeWidth="5" fill="none" />
+                    <path d="M 87 0 L 96 100" stroke="#FFFFFF" strokeWidth="4.5" fill="none" />
+                    <path d="M 25 46 L 25 8" stroke="#FFFFFF" strokeWidth="2.8" fill="none" />
+                    <path d="M 52 49 L 52 14" stroke="#FFFFFF" strokeWidth="2.4" fill="none" />
+                    <path d="M 69 52 L 69 8" stroke="#FFFFFF" strokeWidth="2.8" fill="none" />
+
+                    <text x="43" y="49" fontSize="2.6" fill="#6E675F" fontWeight="700" transform="rotate(6.5 43 49)">
+                      PHỐ CHÙA LÁNG
+                    </text>
+                    <text x="22.8" y="21" fontSize="2.3" fill="#78716C" fontWeight="600" transform="rotate(-90 22.8 21)">
+                      Ngõ 91
+                    </text>
+                    <text x="66.8" y="24" fontSize="2.3" fill="#78716C" fontWeight="600" transform="rotate(-90 66.8 24)">
+                      Ngõ 59
+                    </text>
+                  </svg>
+
+                  {/* Campus Anchor Markers */}
+                  {(['FTU', 'DAV', 'VYA'] as CampusId[]).map((cid) => {
+                    const c = CAMPUSES[cid];
+                    return (
+                      <div
+                        key={cid}
+                        style={{ left: `${c.mapX}%`, top: `${c.mapY}%` }}
+                        className="absolute -translate-x-1/2 -translate-y-1/2 pointer-events-none flex flex-col items-center"
+                      >
+                        <img
+                          src={c.logoUrl}
+                          alt={c.shortName}
+                          className="w-5 h-5 rounded-full bg-white border border-[#D6CFC4] object-contain p-0.5"
+                        />
+                        <span className="text-[8px] font-bold text-[#57534E] bg-white/90 px-1 rounded">
+                          {cid}
+                        </span>
+                      </div>
+                    );
+                  })}
+
+                  {/* Auto-positioned Pin Marker (with optional fine-tune drag) */}
+                  <div
+                    style={{ left: `${pinPos.mapX}%`, top: `${pinPos.mapY}%` }}
+                    className="absolute -translate-x-1/2 -translate-y-full pointer-events-none flex flex-col items-center transition-all duration-150"
+                  >
+                    <span className="mb-0.5 px-1.5 py-0.5 rounded bg-[#1C1917] text-white text-[9px] font-semibold whitespace-nowrap shadow-xs">
+                      {name.trim() || 'Vị trí quán'}
+                    </span>
+                    <span className="w-6 h-6 rounded-full bg-[#EE3E2B] border-2 border-white shadow-md flex items-center justify-center text-white">
+                      <MapPin className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#57534E]">
+                  <span>Ghim tự động theo địa chỉ hoặc GPS (có thể kéo nhẹ nếu cần)</span>
+                  <span className="font-mono font-semibold text-[#1C1917] tabular-nums">
+                    Đi bộ ước tính: FTU {estimatedGeo.walkMinutes.FTU}p · DAV {estimatedGeo.walkMinutes.DAV}p · VYA {estimatedGeo.walkMinutes.VYA}p
+                  </span>
+                </div>
+              </div>
+
+              {/* Photo Uploads: Food (max 2) + Menu (2-3 max 3) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                {/* Food Photos (Max 2) */}
+                <div className="p-3 rounded-xl bg-[#FAF8F5] border border-[#E5DFD7] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#1C1917] flex items-center gap-1.5">
+                      <Camera className="w-3.5 h-3.5 text-[#EE3E2B]" />
+                      <span>Hình ảnh đồ ăn</span>
+                    </span>
+                    <span className="font-mono text-[11px] text-[#57534E] tabular-nums">
+                      {foodImages.length}/2 ảnh (Tối đa 2)
+                    </span>
+                  </div>
+
+                  {foodImages.length > 0 && (
+                    <div className="grid grid-cols-2 gap-2">
+                      {foodImages.map((src, idx) => (
+                        <div
+                          key={idx}
+                          className="relative aspect-[4/3] rounded-lg overflow-hidden border border-[#E5DFD7] bg-white"
+                        >
+                          <img
+                            src={src}
+                            alt={`Ảnh đồ ăn ${idx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFoodImages((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            aria-label={`Xóa ảnh đồ ăn ${idx + 1}`}
+                            className="absolute top-1 right-1 p-1 rounded-md bg-[#1C1917]/75 text-white hover:bg-[#EE3E2B] cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {foodImages.length < 2 && (
+                    <label className="block w-full py-2 px-3 text-center rounded-lg border border-dashed border-[#C8BFB4] bg-white hover:border-[#EE3E2B] text-[#1C1917] font-medium cursor-pointer transition-colors">
+                      <span>+ Chọn ảnh đồ ăn</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        disabled={uploadingImages}
+                        onChange={(e) => {
+                          handleUploadImages(e.target.files, 'food');
+                          e.target.value = '';
+                        }}
+                        className="sr-only"
+                      />
+                    </label>
+                  )}
+                </div>
+
+                {/* Menu Photos (2-3, Max 3) */}
+                <div className="p-3 rounded-xl bg-[#FAF8F5] border border-[#E5DFD7] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#1C1917] flex items-center gap-1.5">
+                      <FileImage className="w-3.5 h-3.5 text-[#2D6A3E]" />
+                      <span>Hình ảnh thực đơn</span>
+                    </span>
+                    <span className="font-mono text-[11px] text-[#57534E] tabular-nums">
+                      {menuImages.length}/3 ảnh (2–3 ảnh)
+                    </span>
+                  </div>
+
+                  {menuImages.length > 0 && (
+                    <div className="grid grid-cols-3 gap-2">
+                      {menuImages.map((src, idx) => (
+                        <div
+                          key={idx}
+                          className="relative aspect-[3/4] rounded-lg overflow-hidden border border-[#E5DFD7] bg-white"
+                        >
+                          <img
+                            src={src}
+                            alt={`Ảnh thực đơn ${idx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setMenuImages((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            aria-label={`Xóa ảnh thực đơn ${idx + 1}`}
+                            className="absolute top-1 right-1 p-1 rounded-md bg-[#1C1917]/75 text-white hover:bg-[#EE3E2B] cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {menuImages.length < 3 && (
+                    <label className="block w-full py-2 px-3 text-center rounded-lg border border-dashed border-[#C8BFB4] bg-white hover:border-[#2D6A3E] text-[#1C1917] font-medium cursor-pointer transition-colors">
+                      <span>+ Chọn ảnh thực đơn</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        disabled={uploadingImages}
+                        onChange={(e) => {
+                          handleUploadImages(e.target.files, 'menu');
+                          e.target.value = '';
+                        }}
+                        className="sr-only"
+                      />
+                    </label>
+                  )}
                 </div>
               </div>
 
@@ -347,154 +788,77 @@ export const ContributeModal: React.FC<ContributeModalProps> = ({
 
               <button
                 type="submit"
-                disabled={eaterySaving}
-                className="w-full py-2.5 bg-[#EE3E2B] text-white font-semibold rounded-lg hover:bg-[#D63322] disabled:opacity-50 transition-colors cursor-pointer"
+                disabled={eaterySaving || uploadingImages}
+                className={`w-full py-2.5 text-white font-semibold rounded-lg disabled:opacity-50 transition-colors cursor-pointer ${
+                  isEditing
+                    ? 'bg-[#2D6A3E] hover:bg-[#235431]'
+                    : 'bg-[#EE3E2B] hover:bg-[#D63322]'
+                }`}
               >
-                {eaterySaving ? 'Đang lưu quán...' : 'Thêm quán lên bản đồ Chùa Láng'}
+                {uploadingImages
+                  ? 'Đang tối ưu ảnh...'
+                  : eaterySaving
+                  ? isEditing
+                    ? 'Đang lưu thay đổi...'
+                    : 'Đang đăng tải...'
+                  : isEditing
+                  ? 'Lưu thay đổi quán'
+                  : 'Đăng tải quán lên bản đồ Chùa Láng'}
               </button>
             </form>
-          ) : (
-            <div className="space-y-4 text-xs">
-              <div className="p-3.5 rounded-xl bg-[#FAF8F5] border border-[#E5DFD7] space-y-1">
-                <div className="font-semibold text-[#1C1917]">
-                  Chính sách Hợp tác Chủ quán (Freemium)
-                </div>
-                <p className="text-[#57534E] leading-relaxed">
-                  Niêm yết quán nhỏ/xe đẩy trong ngõ hoàn toàn <strong>Miễn phí</strong>. Gói hiển thị ưu đãi <strong>Banner Combo Sinh Viên (150.000đ/tháng)</strong> giúp đẩy top thực đơn suất ăn dưới 25k–35k tới sinh viên FTU, DAV, VYA.
-                </p>
-              </div>
-
-              <form onSubmit={handleSubmitCombo} className="space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-medium text-[#57534E] mb-1">Tên quán *</label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={100}
-                      value={vendorName}
-                      onChange={(e) => setVendorName(e.target.value)}
-                      placeholder="Quán ăn của bạn"
-                      className="w-full px-3 py-2 border border-[#E5DFD7] rounded-lg"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium text-[#57534E] mb-1">Địa chỉ *</label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={160}
-                      value={vendorAddress}
-                      onChange={(e) => setVendorAddress(e.target.value)}
-                      placeholder="Ngõ / số nhà Chùa Láng"
-                      className="w-full px-3 py-2 border border-[#E5DFD7] rounded-lg"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-medium text-[#57534E] mb-1">Người liên hệ *</label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={80}
-                      value={contactName}
-                      onChange={(e) => setContactName(e.target.value)}
-                      placeholder="Chủ quán / Quản lý"
-                      className="w-full px-3 py-2 border border-[#E5DFD7] rounded-lg"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium text-[#57534E] mb-1">Số điện thoại / Zalo *</label>
-                    <input
-                      type="tel"
-                      required
-                      maxLength={20}
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="09xxxxxxxx"
-                      className="w-full px-3 py-2 border border-[#E5DFD7] rounded-lg tabular-nums"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="sm:col-span-2">
-                    <label className="block font-medium text-[#57534E] mb-1">
-                      Tên Combo Sinh Viên ưu đãi *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={120}
-                      value={comboTitle}
-                      onChange={(e) => setComboTitle(e.target.value)}
-                      placeholder="Ví dụ: Cơm sườn + trà đá miễn phí"
-                      className="w-full px-3 py-2 border border-[#E5DFD7] rounded-lg"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-medium text-[#57534E] mb-1">Giá Combo (VNĐ)</label>
-                    <input
-                      type="number"
-                      min={5000}
-                      max={200000}
-                      step={1000}
-                      value={comboPrice}
-                      onChange={(e) => setComboPrice(e.target.value)}
-                      className="w-full px-3 py-2 border border-[#E5DFD7] rounded-lg tabular-nums"
-                    />
-                  </div>
-                </div>
-
-                {comboMsg && (
-                  <p
-                    className={`font-medium flex items-center gap-1.5 ${
-                      comboMsg.type === 'ok' ? 'text-[#15803D]' : 'text-[#B91C1C]'
-                    }`}
-                  >
-                    {comboMsg.type === 'ok' && <CheckCircle2 className="w-4 h-4" />}
-                    {comboMsg.text}
-                  </p>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={comboSaving}
-                  className="w-full py-2.5 bg-[#1C1917] text-white font-semibold rounded-lg hover:bg-[#34302D] disabled:opacity-50 transition-colors cursor-pointer"
-                >
-                  {comboSaving ? 'Đang gửi...' : 'Gửi đăng ký hiển thị Combo Sinh Viên'}
-                </button>
-              </form>
-
-              {mySubmissions.length > 0 && (
-                <div className="pt-3 border-t border-[#E5DFD7] space-y-2">
-                  <div className="font-semibold text-[#1C1917]">Đăng ký của bạn đã gửi</div>
-                  {mySubmissions.map((sub) => (
-                    <div
-                      key={sub.id}
-                      className="p-2.5 rounded-lg border border-[#E5DFD7] flex items-center justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-semibold text-[#1C1917] truncate">
-                          {sub.eateryName} · {sub.comboTitle}
-                        </div>
-                        <div className="text-[11px] text-[#57534E] tabular-nums">
-                          {sub.comboPrice.toLocaleString('vi-VN')}đ · Gửi ngày {sub.createdAtText}
-                        </div>
-                      </div>
-                      <span className="text-[11px] font-semibold text-[#B45309] shrink-0">
-                        {sub.status === 'approved' ? 'Đã duyệt' : 'Chờ duyệt'}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
           )}
         </div>
       </div>
+
+      {/* Location Permission Consent Pop-up */}
+      {locationConsentOpen && (
+        <div
+          className="fixed inset-0 z-[60] bg-[#1C1917]/60 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="location-consent-title"
+          onClick={() => setLocationConsentOpen(false)}
+        >
+          <div
+            className="bg-white w-full max-w-sm rounded-2xl border border-[#E5DFD7] p-5 space-y-4 shadow-xl"
+            onClick={(ev) => ev.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#2D6A3E]/12 text-[#2D6A3E] flex items-center justify-center shrink-0">
+                <LocateFixed className="w-5 h-5" />
+              </div>
+              <div>
+                <h3
+                  id="location-consent-title"
+                  className="font-display text-base font-bold text-[#1C1917]"
+                >
+                  Cho phép truy cập vị trí hiện tại?
+                </h3>
+                <p className="text-xs text-[#57534E] mt-1 leading-relaxed">
+                  ChuaLangEats sẽ hỏi quyền vị trí trên trình duyệt để tự động đặt ghim quán ăn và gợi ý khu vực quanh Chùa Láng.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setLocationConsentOpen(false)}
+                className="px-3.5 py-2 rounded-lg text-xs font-semibold text-[#57534E] hover:bg-[#F2EEE9] cursor-pointer"
+              >
+                Để sau
+              </button>
+              <button
+                type="button"
+                onClick={requestGeolocationNow}
+                className="px-4 py-2 rounded-lg text-xs font-semibold bg-[#2D6A3E] text-white hover:bg-[#235431] cursor-pointer"
+              >
+                Đồng ý & Lấy vị trí
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -1,58 +1,88 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   AlertTriangle,
   Bookmark,
+  Camera,
   CheckCircle2,
+  ChevronDown,
   Clock,
   ExternalLink,
+  FileText,
+  Footprints,
+  ImagePlus,
   Navigation,
+  Pencil,
+  Radio,
   ShieldCheck,
   Snowflake,
   Star,
   ThumbsUp,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import {
   CAMPUSES,
   CampusId,
+  CrowdCheckin,
   Eatery,
   formatPriceVnd,
+  formatWalkMinutesLabel,
   getEateryBusynessAtHour,
+  getEffectiveEateryBusyness,
   getGoogleMapsWalkingUrl,
   getPeriodForHour,
   HOUR_PERIODS,
   ReviewItem,
+  UserAffiliation,
+  WALK_MINUTE_OPTIONS,
 } from '../data/chuaLangData';
-import { createReview, isStudentEduEmail, toggleHelpfulVote } from '../services/langFoodService';
+import { compressImageFile } from '../lib/imageUtils';
+import {
+  createReview,
+  isStudentEduEmail,
+  submitCrowdCheckin,
+  toggleHelpfulVote,
+} from '../services/langFoodService';
 
 interface EateryDetailModalProps {
   eatery: Eatery;
   activeCampus: CampusId;
   selectedHour: number;
+  deviceDefaultHour: number;
+  nowMs: number;
+  liveCheckin?: CrowdCheckin;
   reviews: ReviewItem[];
   votedReviewIds: Set<string>;
   isBookmarked: boolean;
   user: User | null;
+  userAffiliation: UserAffiliation | null;
   onClose: () => void;
   onToggleBookmark: (eatery: Eatery) => void;
+  onEditEatery?: (eatery: Eatery) => void;
   onSignIn: () => void;
+  onRequireSchoolSelection: () => void;
 }
 
 export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
   eatery,
   activeCampus,
   selectedHour,
+  deviceDefaultHour,
+  nowMs,
+  liveCheckin,
   reviews,
   votedReviewIds,
   isBookmarked,
   user,
+  userAffiliation,
   onClose,
   onToggleBookmark,
+  onEditEatery,
   onSignIn,
+  onRequireSchoolSelection,
 }) => {
   const [reviewFilter, setReviewFilter] = useState<'all' | 'verified' | 'warning'>('all');
-  const [campus, setCampus] = useState<'FTU' | 'DAV' | 'VYA' | 'Khác'>(activeCampus);
   const [hygieneRating, setHygieneRating] = useState<number>(5);
   const [speedRating, setSpeedRating] = useState<number>(5);
   const [overallRating, setOverallRating] = useState<number>(5);
@@ -60,10 +90,55 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
   const [isWarning, setIsWarning] = useState<boolean>(false);
   const [recommendedDish, setRecommendedDish] = useState<string>('');
   const [comment, setComment] = useState<string>('');
+  const [reviewPhotos, setReviewPhotos] = useState<string[]>([]);
+  const [uploadingPhoto, setUploadingPhoto] = useState<boolean>(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitSuccess, setSubmitSuccess] = useState<boolean>(false);
+  const [checkinSubmitting, setCheckinSubmitting] = useState<string | null>(null);
+  const [checkinFeedback, setCheckinFeedback] = useState<{
+    type: 'ok' | 'err';
+    msg: string;
+  } | null>(null);
   const [votingId, setVotingId] = useState<string | null>(null);
+  const [previewImage, setPreviewImage] = useState<{ src: string; caption: string } | null>(null);
+
+  const isFreeUser = userAffiliation === 'Khách tự do';
+  const lockedCampusGate: CampusId | null =
+    userAffiliation === 'FTU' || userAffiliation === 'DAV' || userAffiliation === 'VYA'
+      ? userAffiliation
+      : null;
+
+  const [freeUserGate, setFreeUserGate] = useState<CampusId>(activeCampus);
+  const effectiveWalkGate: CampusId = lockedCampusGate ?? freeUserGate;
+
+  const [estimatedWalkMinutes, setEstimatedWalkMinutes] = useState<number>(() =>
+    Math.min(16, Math.max(1, eatery.walkMinutes[lockedCampusGate ?? activeCampus]))
+  );
+  const [walkPickerOpen, setWalkPickerOpen] = useState<boolean>(false);
+  const walkPickerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setEstimatedWalkMinutes(Math.min(16, Math.max(1, eatery.walkMinutes[effectiveWalkGate])));
+  }, [eatery.id, effectiveWalkGate]);
+
+  useEffect(() => {
+    setReviewPhotos([]);
+    setPhotoError(null);
+    setCheckinFeedback(null);
+  }, [eatery.id]);
+
+  useEffect(() => {
+    if (!walkPickerOpen) return;
+    const handleOutside = (ev: MouseEvent) => {
+      if (walkPickerRef.current && !walkPickerRef.current.contains(ev.target as Node)) {
+        setWalkPickerOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [walkPickerOpen]);
 
   const filteredReviews = useMemo(() => {
     return reviews.filter((rev) => {
@@ -73,10 +148,81 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
     });
   }, [reviews, reviewFilter]);
 
+  const effectiveBusy = getEffectiveEateryBusyness(
+    eatery,
+    selectedHour,
+    deviceDefaultHour,
+    liveCheckin,
+    nowMs
+  );
+  const canAuthorEdit = Boolean(
+    user && eatery.isCommunityAdded && eatery.authorUid && eatery.authorUid === user.uid && onEditEatery
+  );
+
+  const handleCrowdCheckin = async (level: 'Vắng khách' | 'Đông vừa' | 'Quá tải') => {
+    if (!user) {
+      onSignIn();
+      return;
+    }
+    if (!userAffiliation) {
+      onRequireSchoolSelection();
+      return;
+    }
+    setCheckinSubmitting(level);
+    setCheckinFeedback(null);
+    try {
+      await submitCrowdCheckin({
+        eateryId: eatery.id,
+        campus: userAffiliation,
+        busyLevel: level,
+      });
+      setCheckinFeedback({
+        type: 'ok',
+        msg: `Đã báo trạng thái "${level}" (hiệu lực trong 45 phút).`,
+      });
+    } catch (err) {
+      setCheckinFeedback({
+        type: 'err',
+        msg: err instanceof Error ? err.message : 'Không thể gửi báo cáo lúc này.',
+      });
+    } finally {
+      setCheckinSubmitting(null);
+    }
+  };
+
+  const handleReviewPhotosSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    setPhotoError(null);
+
+    const remaining = 2 - reviewPhotos.length;
+    if (remaining <= 0) {
+      setPhotoError('Mỗi đánh giá chỉ đính kèm tối đa 2 ảnh.');
+      e.target.value = '';
+      return;
+    }
+
+    setUploadingPhoto(true);
+    try {
+      const selectedFiles = Array.from(files).slice(0, remaining);
+      const compressed = await Promise.all(selectedFiles.map((f) => compressImageFile(f)));
+      setReviewPhotos((prev) => [...prev, ...compressed].slice(0, 2));
+    } catch {
+      setPhotoError('Không thể đọc ảnh đã chọn. Vui lòng thử lại với ảnh JPEG/PNG.');
+    } finally {
+      setUploadingPhoto(false);
+      e.target.value = '';
+    }
+  };
+
   const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) {
       onSignIn();
+      return;
+    }
+    if (!userAffiliation) {
+      onRequireSchoolSelection();
       return;
     }
     const trimmed = comment.trim();
@@ -91,7 +237,7 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
     try {
       await createReview({
         eateryId: eatery.id,
-        campus,
+        campus: userAffiliation,
         hygieneRating,
         speedRating,
         overallRating,
@@ -99,10 +245,15 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
         recommendedDish,
         comment: trimmed,
         isWarning,
+        walkFromGate: effectiveWalkGate,
+        estimatedWalkMinutes,
+        photos: reviewPhotos,
       });
       setComment('');
       setRecommendedDish('');
       setIsWarning(false);
+      setReviewPhotos([]);
+      setPhotoError(null);
       setSubmitSuccess(true);
     } catch (err) {
       setSubmitError(
@@ -129,7 +280,7 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#1C1917]/50 backdrop-blur-xs flex items-center justify-center p-0 sm:p-6"
+      className="fixed inset-0 z-50 bg-[#1C1917]/55 flex items-center justify-center p-0 sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-labelledby="eatery-detail-title"
@@ -144,7 +295,7 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
               <span>{eatery.category}</span>
               <span aria-hidden="true">·</span>
               <span className="tabular-nums font-semibold text-[#1C1917]">
-                {eatery.walkMinutes[activeCampus]} phút từ {CAMPUSES[activeCampus].shortName}
+                {formatWalkMinutesLabel(eatery.walkMinutes[activeCampus])} từ {CAMPUSES[activeCampus].shortName}
               </span>
             </div>
             <h2
@@ -164,6 +315,19 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
             )}
           </div>
           <div className="flex items-center gap-2 shrink-0">
+            {canAuthorEdit && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onEditEatery?.(eatery);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-[#E5DFD7] bg-white text-[#1C1917] hover:border-[#EE3E2B] hover:text-[#EE3E2B] transition-colors cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Chỉnh sửa</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onToggleBookmark(eatery)}
@@ -248,18 +412,123 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
             </div>
           )}
 
-          {eatery.isSponsoredCombo && eatery.comboText && (
-            <div className="p-3.5 rounded-xl bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] text-sm">
-              <span className="font-semibold">Ưu đãi Combo Sinh Viên: </span>
-              <span>{eatery.comboText}</span>
+          {/* Live 45-Minute Student Crowd Check-in */}
+          <div className="p-3.5 rounded-xl bg-[#FAF8F5] border border-[#E5DFD7] flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-bold ${
+                    effectiveBusy.level === 'Vắng khách'
+                      ? 'bg-[#15803D]/12 text-[#15803D]'
+                      : effectiveBusy.level === 'Đông vừa'
+                      ? 'bg-[#B45309]/12 text-[#B45309]'
+                      : effectiveBusy.level === 'Quá tải'
+                      ? 'bg-[#B91C1C]/12 text-[#B91C1C]'
+                      : 'bg-[#EAE4DC] text-[#57534E]'
+                  }`}
+                >
+                  <Radio className="w-3.5 h-3.5" />
+                  <span>{effectiveBusy.level}</span>
+                </span>
+                {effectiveBusy.isLive ? (
+                  <span className="text-[11px] font-semibold text-[#15803D]">
+                    Trực tiếp · {effectiveBusy.minutesAgo === 0 ? 'vừa xong' : `${effectiveBusy.minutesAgo} phút trước`} (còn {effectiveBusy.remainingMinutes}p)
+                  </span>
+                ) : (
+                  <span className="text-[11px] text-[#57534E]">
+                    Theo lịch khung giờ {getPeriodForHour(selectedHour).rangeLabel}
+                  </span>
+                )}
+              </div>
+              {effectiveBusy.isLive && effectiveBusy.checkin ? (
+                <p className="text-[11px] text-[#57534E] mt-1">
+                  Báo cáo bởi <span className="font-semibold text-[#1C1917]">{effectiveBusy.checkin.authorName}</span> ({effectiveBusy.checkin.campus}) · Tự động hết hạn sau 45 phút.
+                </p>
+              ) : (
+                <p className="text-[11px] text-[#57534E] mt-1">
+                  Bạn đang ở quán? Chấm nhanh tình trạng hiện tại trong 45 phút tới giúp bạn học cùng trường.
+                </p>
+              )}
+              {checkinFeedback && (
+                <p
+                  className={`text-[11px] font-medium mt-1 ${
+                    checkinFeedback.type === 'ok' ? 'text-[#15803D]' : 'text-[#B91C1C]'
+                  }`}
+                >
+                  {checkinFeedback.msg}
+                </p>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+              {(['Vắng khách', 'Đông vừa', 'Quá tải'] as const).map((lvl) => {
+                const isActive = effectiveBusy.isLive && effectiveBusy.level === lvl;
+                return (
+                  <button
+                    key={lvl}
+                    type="button"
+                    disabled={checkinSubmitting !== null}
+                    onClick={() => handleCrowdCheckin(lvl)}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer disabled:opacity-50 ${
+                      isActive
+                        ? lvl === 'Vắng khách'
+                          ? 'bg-[#15803D] text-white border-[#15803D]'
+                          : lvl === 'Đông vừa'
+                          ? 'bg-[#B45309] text-white border-[#B45309]'
+                          : 'bg-[#B91C1C] text-white border-[#B91C1C]'
+                        : 'bg-white border-[#D6CFC4] text-[#1C1917] hover:border-[#EE3E2B]'
+                    }`}
+                  >
+                    {checkinSubmitting === lvl ? 'Đang gửi...' : lvl}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {eatery.foodImages && eatery.foodImages.length > 0 && (
+            <div>
+              <h3 className="font-display text-sm font-bold text-[#1C1917] mb-2.5 flex items-center gap-1.5">
+                <Camera className="w-4 h-4 text-[#EE3E2B]" />
+                <span>Hình ảnh đồ ăn thực tế ({eatery.foodImages.length})</span>
+              </h3>
+              <div
+                className={`grid gap-3 ${
+                  eatery.foodImages.length === 1 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-2'
+                }`}
+              >
+                {eatery.foodImages.map((src, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() =>
+                      setPreviewImage({
+                        src,
+                        caption: `${eatery.name} — Ảnh đồ ăn ${idx + 1}`,
+                      })
+                    }
+                    className="group relative aspect-[4/3] rounded-xl overflow-hidden border border-[#E5DFD7] bg-[#F2EEE9] cursor-pointer text-left"
+                  >
+                    <img
+                      src={src}
+                      alt={`${eatery.name} - đồ ăn ${idx + 1}`}
+                      className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
+                    />
+                    <span className="absolute bottom-2 right-2 px-2 py-1 rounded-md bg-[#1C1917]/75 text-white text-[11px] font-medium inline-flex items-center gap-1">
+                      <ZoomIn className="w-3 h-3" />
+                      Phóng to
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
           {/* Menu & Peak Hours Split */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {/* Menu */}
-            <div>
-              <h3 className="font-display text-base font-bold text-[#1C1917] mb-3">
+            <div className="space-y-3">
+              <h3 className="font-display text-base font-bold text-[#1C1917]">
                 Thực đơn & Giá niêm yết
               </h3>
               <div className="border border-[#E5DFD7] rounded-xl divide-y divide-[#F2EEE9]">
@@ -277,6 +546,39 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
                   </div>
                 ))}
               </div>
+
+              {eatery.menuImages && eatery.menuImages.length > 0 && (
+                <div className="pt-1">
+                  <div className="text-xs font-semibold text-[#1C1917] mb-2 flex items-center gap-1.5">
+                    <FileText className="w-3.5 h-3.5 text-[#2D6A3E]" />
+                    <span>Ảnh thực đơn chụp tại quán ({eatery.menuImages.length})</span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {eatery.menuImages.map((src, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() =>
+                          setPreviewImage({
+                            src,
+                            caption: `${eatery.name} — Ảnh thực đơn ${idx + 1}`,
+                          })
+                        }
+                        className="group relative aspect-[3/4] rounded-lg overflow-hidden border border-[#E5DFD7] bg-[#F2EEE9] cursor-pointer"
+                      >
+                        <img
+                          src={src}
+                          alt={`${eatery.name} - thực đơn ${idx + 1}`}
+                          className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                        />
+                        <span className="absolute inset-x-0 bottom-0 py-1 bg-[#1C1917]/70 text-white text-[10px] font-medium text-center">
+                          Xem rõ
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Peak Hours — Full Scrollable Day Schedule */}
@@ -366,16 +668,25 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
               onSubmit={handleReviewSubmit}
               className="bg-[#FAF8F5] border border-[#E5DFD7] rounded-xl p-4 space-y-3"
             >
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-sm font-semibold text-[#1C1917]">
                   Chia sẻ trải nghiệm thực tế của bạn
                 </div>
-                {user && isStudentEduEmail(user.email) && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#15803D]">
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                    Tài khoản .edu.vn xác thực
-                  </span>
-                )}
+                <div className="flex items-center gap-2">
+                  {user && userAffiliation && (
+                    <span className="text-[11px] font-mono font-semibold text-[#57534E]">
+                      {userAffiliation === 'Khách tự do'
+                        ? 'Khách tự do'
+                        : `Sinh viên ${userAffiliation}`}
+                    </span>
+                  )}
+                  {user && isStudentEduEmail(user.email) && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#15803D]">
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      Xác thực .edu.vn
+                    </span>
+                  )}
+                </div>
               </div>
 
               {!user ? (
@@ -393,22 +704,7 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
                 </div>
               ) : (
                 <>
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-medium text-[#57534E] mb-1">
-                        Trường của bạn
-                      </label>
-                      <select
-                        value={campus}
-                        onChange={(e) => setCampus(e.target.value as 'FTU' | 'DAV' | 'VYA' | 'Khác')}
-                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#E5DFD7] rounded-lg"
-                      >
-                        <option value="FTU">FTU</option>
-                        <option value="DAV">DAV</option>
-                        <option value="VYA">VYA</option>
-                        <option value="Khác">Trường khác</option>
-                      </select>
-                    </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <label className="block text-[11px] font-medium text-[#57534E] mb-1">
                         Độ sạch / Vệ sinh ({hygieneRating}★)
@@ -477,6 +773,106 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
                     </div>
                   </div>
 
+                  {/* Walking Time Estimation Picker + Gate Selection */}
+                  <div className="p-3 bg-white border border-[#E5DFD7] rounded-xl space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="text-[11px] font-semibold text-[#1C1917] flex items-center gap-1.5">
+                        <Footprints className="w-3.5 h-3.5 text-[#EE3E2B]" />
+                        <span>Thời gian đi bộ thực tế tới quán</span>
+                      </label>
+                      {!isFreeUser && lockedCampusGate && (
+                        <span className="text-[11px] font-mono font-semibold text-[#57534E]">
+                          Từ {CAMPUSES[lockedCampusGate].shortName}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {isFreeUser && (
+                        <div>
+                          <span className="block text-[11px] text-[#57534E] mb-1">
+                            Chọn cổng xuất phát
+                          </span>
+                          <div className="grid grid-cols-3 gap-1 p-1 bg-[#F2EEE9] rounded-lg">
+                            {(['DAV', 'FTU', 'VYA'] as CampusId[]).map((cid) => (
+                              <button
+                                key={cid}
+                                type="button"
+                                onClick={() => setFreeUserGate(cid)}
+                                className={`px-2 py-1.5 text-[11px] font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                                  freeUserGate === cid
+                                    ? 'bg-white text-[#EE3E2B] shadow-xs'
+                                    : 'text-[#57534E] hover:text-[#1C1917]'
+                                }`}
+                              >
+                                {CAMPUSES[cid].shortName}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      <div
+                        ref={walkPickerRef}
+                        className={`relative ${isFreeUser ? '' : 'sm:col-span-2'}`}
+                      >
+                        <span className="block text-[11px] text-[#57534E] mb-1">
+                          Ước lượng từ {CAMPUSES[effectiveWalkGate].shortName}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setWalkPickerOpen((v) => !v)}
+                          aria-expanded={walkPickerOpen}
+                          aria-label="Chọn thời gian đi bộ ước lượng"
+                          className="w-full px-3 py-2 text-xs font-semibold text-[#1C1917] bg-[#FAF8F5] border border-[#E5DFD7] rounded-lg hover:border-[#C8BFB4] flex items-center justify-between gap-2 cursor-pointer"
+                        >
+                          <span className="tabular-nums">
+                            {formatWalkMinutesLabel(estimatedWalkMinutes)}
+                          </span>
+                          <ChevronDown
+                            className={`w-4 h-4 text-[#57534E] transition-transform ${
+                              walkPickerOpen ? 'rotate-180' : ''
+                            }`}
+                          />
+                        </button>
+
+                        {walkPickerOpen && (
+                          <div
+                            role="listbox"
+                            aria-label="Danh sách thời gian đi bộ"
+                            className="absolute left-0 right-0 mt-1.5 z-30 bg-white border border-[#E5DFD7] rounded-xl shadow-lg max-h-52 overflow-y-auto divide-y divide-[#F2EEE9]"
+                          >
+                            {WALK_MINUTE_OPTIONS.map((opt) => {
+                              const isSelected = estimatedWalkMinutes === opt.value;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={isSelected}
+                                  onClick={() => {
+                                    setEstimatedWalkMinutes(opt.value);
+                                    setWalkPickerOpen(false);
+                                  }}
+                                  className={`w-full px-3.5 py-2 text-left text-xs flex items-center justify-between transition-colors cursor-pointer ${
+                                    isSelected
+                                      ? 'bg-[#EE3E2B]/10 text-[#EE3E2B] font-bold'
+                                      : 'text-[#1C1917] hover:bg-[#FAF8F5]'
+                                  }`}
+                                >
+                                  <span className="tabular-nums">{opt.label}</span>
+                                  {isSelected && (
+                                    <span className="text-[10px] font-mono uppercase">Đã chọn</span>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <input
                       type="text"
@@ -517,13 +913,62 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
                       placeholder="Chia sẻ trải nghiệm thật về vệ sinh, giá tiền thực tế, tốc độ phục vụ..."
                       className="w-full px-3 py-2 text-xs bg-white border border-[#E5DFD7] rounded-lg focus:outline-none focus:border-[#EE3E2B]"
                     />
-                    <div className="flex items-center justify-between mt-1.5">
+
+                    {/* Review Photo Attachments (Max 2) */}
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
+                      {reviewPhotos.map((src, idx) => (
+                        <div
+                          key={idx}
+                          className="relative w-20 h-16 rounded-lg overflow-hidden border border-[#E5DFD7] bg-white shrink-0"
+                        >
+                          <img
+                            src={src}
+                            alt={`Ảnh đánh giá ${idx + 1}`}
+                            className="w-full h-full object-cover"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setReviewPhotos((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            aria-label="Xóa ảnh đính kèm"
+                            className="absolute top-1 right-1 p-0.5 rounded-full bg-[#1C1917]/80 text-white hover:bg-[#EE3E2B] cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+
+                      {reviewPhotos.length < 2 && (
+                        <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-[#C8BFB4] bg-white text-[11px] font-semibold text-[#57534E] hover:border-[#EE3E2B] hover:text-[#EE3E2B] transition-colors cursor-pointer">
+                          <ImagePlus className="w-3.5 h-3.5" />
+                          <span>
+                            {uploadingPhoto
+                              ? 'Đang nén ảnh...'
+                              : `Thêm ảnh thực tế (${reviewPhotos.length}/2)`}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            multiple
+                            disabled={uploadingPhoto}
+                            onChange={handleReviewPhotosSelected}
+                            className="sr-only"
+                          />
+                        </label>
+                      )}
+                    </div>
+                    {photoError && (
+                      <p className="text-[11px] text-[#B91C1C] font-medium mt-1">{photoError}</p>
+                    )}
+
+                    <div className="flex items-center justify-between mt-2">
                       <span className="text-[11px] text-[#57534E] tabular-nums">
                         {comment.length} / 800 ký tự
                       </span>
                       <button
                         type="submit"
-                        disabled={submitting}
+                        disabled={submitting || uploadingPhoto}
                         className="px-4 py-1.5 bg-[#EE3E2B] text-white text-xs font-semibold rounded-lg hover:bg-[#D63322] disabled:opacity-50 transition-colors cursor-pointer"
                       >
                         {submitting ? 'Đang gửi...' : 'Gửi đánh giá'}
@@ -584,6 +1029,15 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
                             <span>Vệ sinh {rev.hygieneRating}★</span>
                             <span aria-hidden="true">·</span>
                             <span>Tốc độ {rev.speedRating}★</span>
+                            {rev.walkFromGate && rev.estimatedWalkMinutes && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-[#EE3E2B] font-medium">
+                                  Đi bộ {formatWalkMinutesLabel(rev.estimatedWalkMinutes)} từ{' '}
+                                  {CAMPUSES[rev.walkFromGate].shortName}
+                                </span>
+                              </>
+                            )}
                             {rev.recommendedDish && (
                               <>
                                 <span aria-hidden="true">·</span>
@@ -603,6 +1057,34 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
                       </div>
 
                       <p className="text-sm text-[#1C1917] mt-2 leading-relaxed">{rev.comment}</p>
+
+                      {rev.photos && rev.photos.length > 0 && (
+                        <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-3 gap-2">
+                          {rev.photos.map((photoSrc, pIdx) => (
+                            <button
+                              key={pIdx}
+                              type="button"
+                              onClick={() =>
+                                setPreviewImage({
+                                  src: photoSrc,
+                                  caption: `${eatery.name} — Ảnh từ ${rev.authorName}`,
+                                })
+                              }
+                              className="group relative aspect-[4/3] rounded-lg overflow-hidden border border-[#E5DFD7] bg-[#F2EEE9] cursor-pointer"
+                            >
+                              <img
+                                src={photoSrc}
+                                alt={`Ảnh đánh giá của ${rev.authorName} ${pIdx + 1}`}
+                                className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-200"
+                              />
+                              <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-[#1C1917]/75 text-white text-[10px] font-medium inline-flex items-center gap-0.5">
+                                <ZoomIn className="w-2.5 h-2.5" />
+                                Phóng to
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
 
                       {!rev.isSeed && (
                         <div className="mt-2.5 flex items-center justify-end">
@@ -629,6 +1111,38 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
           </div>
         </div>
       </div>
+
+      {previewImage && (
+        <div
+          className="fixed inset-0 z-[60] bg-[#1C1917]/85 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Xem ảnh phóng to"
+          onClick={() => setPreviewImage(null)}
+        >
+          <div
+            className="relative max-w-4xl w-full flex flex-col items-center gap-3"
+            onClick={(ev) => ev.stopPropagation()}
+          >
+            <div className="w-full flex items-center justify-between text-white px-1">
+              <span className="text-sm font-semibold truncate">{previewImage.caption}</span>
+              <button
+                type="button"
+                onClick={() => setPreviewImage(null)}
+                aria-label="Đóng xem ảnh"
+                className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <img
+              src={previewImage.src}
+              alt={previewImage.caption}
+              className="max-h-[80vh] w-auto max-w-full rounded-xl border border-white/15 object-contain bg-[#1C1917]"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -53,7 +53,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'name', 'category', 'address', 'areaZone', 'priceMin', 'priceMax',
           'walkMinutesFtu', 'walkMinutesDav', 'walkMinutesVya', 'lat', 'lng',
-          'mapX', 'mapY', 'hasAC', 'isFastTakeaway', 'signatureDish', 'authorUid', 'createdAt'
+          'mapX', 'mapY', 'hasAC', 'isFastTakeaway', 'signatureDish',
+          'foodImages', 'menuImages', 'authorUid', 'createdAt'
         ])
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
         && data.category is string && data.category in ['Cơm & Xôi', 'Bún & Phở', 'Bánh mì & Ăn nhanh', 'Chè & Đồ uống', 'Mì & Quán ngồi']
@@ -71,6 +72,19 @@ service cloud.firestore {
         && data.hasAC is bool
         && data.isFastTakeaway is bool
         && data.signatureDish is string && data.signatureDish.size() >= 2 && data.signatureDish.size() <= 120
+        && (!('foodImages' in data) || (
+          data.foodImages is list
+          && data.foodImages.size() <= 2
+          && (data.foodImages.size() == 0 || (data.foodImages[0] is string && data.foodImages[0].size() <= 180000))
+          && (data.foodImages.size() <= 1 || (data.foodImages[1] is string && data.foodImages[1].size() <= 180000))
+        ))
+        && (!('menuImages' in data) || (
+          data.menuImages is list
+          && data.menuImages.size() <= 3
+          && (data.menuImages.size() == 0 || (data.menuImages[0] is string && data.menuImages[0].size() <= 180000))
+          && (data.menuImages.size() <= 1 || (data.menuImages[1] is string && data.menuImages[1].size() <= 180000))
+          && (data.menuImages.size() <= 2 || (data.menuImages[2] is string && data.menuImages[2].size() <= 180000))
+        ))
         && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
         && data.createdAt is timestamp;
     }
@@ -84,12 +98,13 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'eateryId', 'authorUid', 'authorName', 'campus', 'isStudentVerified',
           'hygieneRating', 'speedRating', 'overallRating', 'confirmedAC',
-          'recommendedDish', 'comment', 'isWarning', 'helpfulCount', 'createdAt', 'updatedAt'
+          'recommendedDish', 'comment', 'isWarning', 'walkFromGate', 'estimatedWalkMinutes',
+          'photos', 'helpfulCount', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.eateryId)
         && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
-        && data.campus is string && data.campus in ['FTU', 'DAV', 'VYA', 'Khác']
+        && data.campus is string && data.campus in ['FTU', 'DAV', 'VYA', 'Khách tự do', 'Khác']
         && data.isStudentVerified is bool
         && (!data.isStudentVerified || isValidStudentEmail())
         && data.hygieneRating is number && data.hygieneRating >= 1 && data.hygieneRating <= 5
@@ -99,6 +114,14 @@ service cloud.firestore {
         && (!('recommendedDish' in data) || (data.recommendedDish is string && data.recommendedDish.size() <= 100))
         && data.comment is string && data.comment.size() >= 5 && data.comment.size() <= 800
         && data.isWarning is bool
+        && (!('walkFromGate' in data) || (data.walkFromGate is string && data.walkFromGate in ['FTU', 'DAV', 'VYA']))
+        && (!('estimatedWalkMinutes' in data) || (data.estimatedWalkMinutes is number && data.estimatedWalkMinutes >= 1 && data.estimatedWalkMinutes <= 16))
+        && (!('photos' in data) || (
+          data.photos is list
+          && data.photos.size() <= 2
+          && (data.photos.size() == 0 || (data.photos[0] is string && data.photos[0].size() <= 180000))
+          && (data.photos.size() <= 1 || (data.photos[1] is string && data.photos[1].size() <= 180000))
+        ))
         && data.helpfulCount is number && data.helpfulCount >= 0 && data.helpfulCount <= 100000
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -141,6 +164,26 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'affiliation', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'affiliation', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.affiliation is string && data.affiliation in ['FTU', 'DAV', 'VYA', 'Khách tự do']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCrowdCheckin(data) {
+      return data.keys().hasAll(['eateryId', 'authorUid', 'authorName', 'campus', 'busyLevel', 'createdAt'])
+        && data.keys().hasOnly(['eateryId', 'authorUid', 'authorName', 'campus', 'busyLevel', 'createdAt'])
+        && isValidId(data.eateryId)
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.campus is string && data.campus in ['FTU', 'DAV', 'VYA', 'Khách tự do']
+        && data.busyLevel is string && data.busyLevel in ['Vắng khách', 'Đông vừa', 'Quá tải']
+        && data.createdAt is timestamp;
+    }
+
     // 4. Collection Rules
     match /eateries/{eateryId} {
       allow get: if isValidId(eateryId);
@@ -158,7 +201,8 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'name', 'category', 'address', 'areaZone', 'priceMin', 'priceMax',
-          'walkMinutesFtu', 'walkMinutesDav', 'walkMinutesVya', 'hasAC', 'isFastTakeaway', 'signatureDish'
+          'walkMinutesFtu', 'walkMinutesDav', 'walkMinutesVya', 'lat', 'lng', 'mapX', 'mapY',
+          'hasAC', 'isFastTakeaway', 'signatureDish', 'foodImages', 'menuImages'
         ]);
       allow delete: if isVerifiedSignedIn()
         && isValidId(eateryId)
@@ -189,7 +233,8 @@ service cloud.firestore {
             && incoming().helpfulCount == existing().helpfulCount
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'campus', 'hygieneRating', 'speedRating', 'overallRating',
-              'confirmedAC', 'recommendedDish', 'comment', 'isWarning', 'updatedAt'
+              'confirmedAC', 'recommendedDish', 'comment', 'isWarning',
+              'walkFromGate', 'estimatedWalkMinutes', 'photos', 'updatedAt'
             ])
           )
           ||
@@ -228,6 +273,39 @@ service cloud.firestore {
       allow delete: if isVerifiedSignedIn()
         && isValidId(voteId)
         && existing().authorUid == request.auth.uid;
+    }
+
+    match /crowdCheckins/{checkinId} {
+      allow get: if isValidId(checkinId);
+      allow list: if true;
+      allow create: if isVerifiedSignedIn()
+        && isValidId(checkinId)
+        && isValidCrowdCheckin(incoming())
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedSignedIn()
+        && isValidId(checkinId)
+        && (existing().authorUid == request.auth.uid || isAdmin());
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['affiliation', 'updatedAt']);
+      allow delete: if false;
     }
 
     match /users/{userId}/bookmarks/{eateryId} {

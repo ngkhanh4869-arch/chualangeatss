@@ -1,29 +1,30 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import {
-  Dices,
-  ExternalLink,
-  Navigation,
+  Check,
   RotateCcw,
   Search,
-  Sparkles,
 } from 'lucide-react';
 import { auth, googleProvider } from './lib/firebase';
 import {
   CAMPUSES,
   CampusId,
+  CrowdCheckin,
   Eatery,
   EateryCategory,
   formatDeviceClock,
   getDefaultPeriodHour,
-  getEateryBusynessAtHour,
-  getGoogleMapsWalkingUrl,
+  getEffectiveEateryBusyness,
   ReviewItem,
   SEED_EATERIES,
   SEED_REVIEWS,
+  UserAffiliation,
 } from './data/chuaLangData';
 import {
+  fetchUserAffiliation,
+  saveUserAffiliation,
   subscribeCommunityEateries,
+  subscribeCrowdCheckins,
   subscribeReviews,
   subscribeUserBookmarks,
   subscribeUserVotes,
@@ -37,6 +38,8 @@ import { EateryDetailModal } from './components/EateryDetailModal';
 import { DecideForMeModal } from './components/DecideForMeModal';
 import { BookmarksModal } from './components/BookmarksModal';
 import { ContributeModal } from './components/ContributeModal';
+import { SchoolOnboardingModal } from './components/SchoolOnboardingModal';
+import { UserProfileModal } from './components/UserProfileModal';
 
 type SortOption = 'nearest' | 'cheapest' | 'hygiene';
 
@@ -52,10 +55,15 @@ const CATEGORIES: ('Tất cả' | EateryCategory)[] = [
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
+  const [userAffiliation, setUserAffiliation] = useState<UserAffiliation | null>(null);
+  const [profileChecked, setProfileChecked] = useState<boolean>(false);
+  const [savingAffiliation, setSavingAffiliation] = useState<boolean>(false);
+  const [forceOnboardingOpen, setForceOnboardingOpen] = useState<boolean>(false);
 
   // Live Firestore collections
   const [communityEateries, setCommunityEateries] = useState<Eatery[]>([]);
   const [liveReviews, setLiveReviews] = useState<ReviewItem[]>([]);
+  const [crowdCheckins, setCrowdCheckins] = useState<Record<string, CrowdCheckin>>({});
   const [bookmarks, setBookmarks] = useState<UserBookmark[]>([]);
   const [votedReviewIds, setVotedReviewIds] = useState<Set<string>>(new Set());
 
@@ -83,11 +91,14 @@ export default function App() {
 
   const deviceDefaultHour = getDefaultPeriodHour(deviceNow);
   const deviceClockText = formatDeviceClock(deviceNow);
+  const nowMs = deviceNow.getTime();
 
   // Active modals & selected eatery
   const [activeSection, setActiveSection] = useState<NavSection>('explore');
   const [selectedMapEateryId, setSelectedMapEateryId] = useState<string | null>('xoi-sung-suc');
   const [detailEateryId, setDetailEateryId] = useState<string | null>(null);
+  const [editingEatery, setEditingEatery] = useState<Eatery | null>(null);
+  const [profileModalOpen, setProfileModalOpen] = useState<boolean>(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
@@ -106,7 +117,7 @@ export default function App() {
     return unsub;
   }, []);
 
-  // Public eateries & reviews subscriptions
+  // Public eateries, reviews & live crowd check-ins subscriptions
   useEffect(() => {
     const unsubEateries = subscribeCommunityEateries(
       (items) => setCommunityEateries(items),
@@ -116,26 +127,71 @@ export default function App() {
       (items) => setLiveReviews(items),
       () => {}
     );
+    const unsubCheckins = subscribeCrowdCheckins(
+      (map) => setCrowdCheckins(map),
+      () => {}
+    );
     return () => {
       unsubEateries();
       unsubReviews();
+      unsubCheckins();
     };
   }, []);
 
-  // User-scoped bookmarks & helpful votes subscriptions
+  // User-scoped profile affiliation, bookmarks & helpful votes
   useEffect(() => {
     if (!authReady || !user?.uid) {
       setBookmarks([]);
       setVotedReviewIds(new Set());
+      setUserAffiliation(null);
+      setProfileChecked(false);
+      setForceOnboardingOpen(false);
+      setProfileModalOpen(false);
       return;
     }
+
+    let cancelled = false;
+    setProfileChecked(false);
+    fetchUserAffiliation(user.uid)
+      .then((affiliation) => {
+        if (cancelled) return;
+        setUserAffiliation(affiliation);
+        setProfileChecked(true);
+        if (affiliation === 'FTU' || affiliation === 'DAV' || affiliation === 'VYA') {
+          setActiveCampus(affiliation);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setProfileChecked(true);
+      });
+
     const unsubBookmarks = subscribeUserBookmarks(user.uid, (items) => setBookmarks(items));
     const unsubVotes = subscribeUserVotes(user.uid, (ids) => setVotedReviewIds(ids));
     return () => {
+      cancelled = true;
       unsubBookmarks();
       unsubVotes();
     };
   }, [authReady, user?.uid]);
+
+  const handleSaveAffiliation = async (affiliation: UserAffiliation) => {
+    setSavingAffiliation(true);
+    try {
+      await saveUserAffiliation(affiliation);
+      setUserAffiliation(affiliation);
+      setForceOnboardingOpen(false);
+      if (affiliation === 'FTU' || affiliation === 'DAV' || affiliation === 'VYA') {
+        setActiveCampus(affiliation);
+      }
+      showToast(
+        affiliation === 'Khách tự do'
+          ? 'Đã thiết lập tài khoản Khách tự do!'
+          : `Đã lưu trường ${affiliation} tự động cho tài khoản!`
+      );
+    } finally {
+      setSavingAffiliation(false);
+    }
+  };
 
   // Merge seed + live reviews and recompute eatery scores dynamically
   const allReviews = useMemo(() => {
@@ -156,8 +212,23 @@ export default function App() {
         eateryReviews.reduce((acc, r) => acc + r.overallRating, 0) / eateryReviews.length;
 
       const hasCommunityWarning = eateryReviews.some((r) => r.isWarning);
+
+      const updatedWalkMinutes = { ...eatery.walkMinutes };
+      (['FTU', 'DAV', 'VYA'] as CampusId[]).forEach((gate) => {
+        const reports = eateryReviews.filter(
+          (r) => r.walkFromGate === gate && typeof r.estimatedWalkMinutes === 'number'
+        );
+        if (reports.length > 0) {
+          const sum = reports.reduce((acc, r) => acc + (r.estimatedWalkMinutes || 0), 0);
+          updatedWalkMinutes[gate] = Math.round(
+            (eatery.walkMinutes[gate] + sum) / (1 + reports.length)
+          );
+        }
+      });
+
       return {
         ...eatery,
+        walkMinutes: updatedWalkMinutes,
         hygieneScore: Number(hygieneAvg.toFixed(1)),
         speedScore: Number(speedAvg.toFixed(1)),
         overallScore: Number(overallAvg.toFixed(1)),
@@ -182,8 +253,14 @@ export default function App() {
       if (filterHygiene4 && e.hygieneScore < 4.0) return false;
       if (filterFastTakeaway && !e.isFastTakeaway) return false;
       if (filterQuietNow) {
-        const busy = getEateryBusynessAtHour(e, selectedHour);
-        if (busy === 'Quá tải' || busy === 'Đóng cửa') return false;
+        const eff = getEffectiveEateryBusyness(
+          e,
+          selectedHour,
+          deviceDefaultHour,
+          crowdCheckins[e.id],
+          nowMs
+        );
+        if (eff.level === 'Quá tải') return false;
       }
 
       if (q) {
@@ -202,6 +279,7 @@ export default function App() {
     });
   }, [
     allEateries,
+    crowdCheckins,
     searchQuery,
     selectedCategory,
     filterUnder25k,
@@ -212,6 +290,8 @@ export default function App() {
     filterQuietNow,
     activeCampus,
     selectedHour,
+    deviceDefaultHour,
+    nowMs,
     sortBy,
   ]);
 
@@ -261,11 +341,6 @@ export default function App() {
     showToast(isSaved ? `Đã bỏ lưu ${eatery.name}` : `Đã lưu ${eatery.name} vào Quán ruột`);
   };
 
-  const sponsoredEatery = useMemo(
-    () => allEateries.find((e) => e.isSponsoredCombo) || allEateries[0],
-    [allEateries]
-  );
-
   const detailEatery = useMemo(
     () => allEateries.find((e) => e.id === detailEateryId) || null,
     [allEateries, detailEateryId]
@@ -280,10 +355,15 @@ export default function App() {
     <div className="min-h-screen flex flex-col bg-[#FAF8F5] text-[#1C1917]">
       <Navbar
         activeSection={activeSection}
-        onNavigate={(section) => setActiveSection(section)}
+        onNavigate={(section) => {
+          if (section === 'contribute') setEditingEatery(null);
+          setActiveSection(section);
+        }}
         bookmarkCount={bookmarks.length}
         user={user}
+        userAffiliation={userAffiliation}
         authLoading={!authReady}
+        onOpenProfile={() => setProfileModalOpen(true)}
         onSignIn={handleSignIn}
         onSignOut={handleSignOut}
       />
@@ -313,13 +393,18 @@ export default function App() {
                     key={cid}
                     type="button"
                     onClick={() => setActiveCampus(cid)}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                       activeCampus === cid
                         ? 'bg-white text-[#EE3E2B] shadow-xs'
                         : 'text-[#57534E] hover:text-[#1C1917]'
                     }`}
                   >
-                    {CAMPUSES[cid].shortName}
+                    <img
+                      src={CAMPUSES[cid].logoUrl}
+                      alt=""
+                      className="w-4 h-4 rounded-full object-contain bg-white shrink-0"
+                    />
+                    <span>{CAMPUSES[cid].shortName}</span>
                   </button>
                 ))}
               </div>
@@ -328,7 +413,7 @@ export default function App() {
               </span>
             </div>
 
-            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 flex-1 lg:max-w-xl">
+            <div className="flex items-center flex-1 lg:max-w-md">
               <div className="relative flex-1 min-w-[200px]">
                 <Search className="w-4 h-4 text-[#8C847B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
@@ -339,42 +424,56 @@ export default function App() {
                   className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-[#FAF8F5] border border-[#E5DFD7] rounded-lg focus:outline-none focus:border-[#EE3E2B]"
                 />
               </div>
-              <button
-                type="button"
-                onClick={() => setActiveSection('decide')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#1C1917] text-white text-xs font-semibold rounded-lg hover:bg-[#34302D] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Dices className="w-4 h-4" />
-                <span>Chọn giúp tôi</span>
-              </button>
             </div>
           </div>
 
           {/* Row 2: Hyper-local Student Filter Toggles + Category Tabs */}
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <div className="flex flex-wrap items-center gap-1.5">
+              {/* Primary Highlighted Filters (Warm Basil Green -> Warm Tomato Red when active) */}
               <button
                 type="button"
-                onClick={() => setFilterUnder25k((v) => !v)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
-                  filterUnder25k
-                    ? 'bg-[#EE3E2B] text-white border-[#EE3E2B]'
-                    : 'bg-[#FAF8F5] text-[#1C1917] border-[#E5DFD7] hover:bg-[#F2EEE9]'
+                aria-pressed={filterQuietNow}
+                onClick={() => setFilterQuietNow((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
+                  filterQuietNow
+                    ? 'bg-[#EE3E2B] text-white border-[#C82817] ring-2 ring-[#EE3E2B]/25 shadow-sm'
+                    : 'bg-[#2D6A3E] text-white border-[#235431] hover:bg-[#235431] shadow-xs'
                 }`}
               >
-                Suất dưới 25k
+                {filterQuietNow && <Check className="w-3.5 h-3.5 shrink-0" />}
+                <span>Né quán quá tải</span>
               </button>
               <button
                 type="button"
+                aria-pressed={filterUnder5Min}
                 onClick={() => setFilterUnder5Min((v) => !v)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
                   filterUnder5Min
-                    ? 'bg-[#EE3E2B] text-white border-[#EE3E2B]'
-                    : 'bg-[#FAF8F5] text-[#1C1917] border-[#E5DFD7] hover:bg-[#F2EEE9]'
+                    ? 'bg-[#EE3E2B] text-white border-[#C82817] ring-2 ring-[#EE3E2B]/25 shadow-sm'
+                    : 'bg-[#2D6A3E] text-white border-[#235431] hover:bg-[#235431] shadow-xs'
                 }`}
               >
-                Đi bộ ≤ 5 phút
+                {filterUnder5Min && <Check className="w-3.5 h-3.5 shrink-0" />}
+                <span>Đi bộ ≤ 5 phút</span>
               </button>
+              <button
+                type="button"
+                aria-pressed={filterUnder25k}
+                onClick={() => setFilterUnder25k((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
+                  filterUnder25k
+                    ? 'bg-[#EE3E2B] text-white border-[#C82817] ring-2 ring-[#EE3E2B]/25 shadow-sm'
+                    : 'bg-[#2D6A3E] text-white border-[#235431] hover:bg-[#235431] shadow-xs'
+                }`}
+              >
+                {filterUnder25k && <Check className="w-3.5 h-3.5 shrink-0" />}
+                <span>Suất dưới 25k</span>
+              </button>
+
+              <span className="hidden sm:inline-block w-px h-6 bg-[#E5DFD7] mx-1" aria-hidden="true" />
+
+              {/* Secondary Warm Cream Filters */}
               <button
                 type="button"
                 onClick={() => setFilterAC((v) => !v)}
@@ -407,17 +506,6 @@ export default function App() {
                 }`}
               >
                 Mang đi nhanh
-              </button>
-              <button
-                type="button"
-                onClick={() => setFilterQuietNow((v) => !v)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
-                  filterQuietNow
-                    ? 'bg-[#EE3E2B] text-white border-[#EE3E2B]'
-                    : 'bg-[#FAF8F5] text-[#1C1917] border-[#E5DFD7] hover:bg-[#F2EEE9]'
-                }`}
-              >
-                Né quán quá tải
               </button>
             </div>
 
@@ -453,42 +541,8 @@ export default function App() {
       {/* Main Split Map + List Explorer */}
       <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left Column: Eatery List + Combo Banner */}
+          {/* Left Column: Eatery List */}
           <div className="lg:col-span-7 space-y-4">
-            {/* Slim Student Combo Sponsored Banner (Freemium Model) */}
-            {sponsoredEatery && (
-              <div className="px-4 py-3 bg-[#FFFBEB] border border-[#FDE68A] rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <div className="min-w-0">
-                  <div className="text-[11px] font-semibold text-[#B45309] flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                    <span>Tài trợ · Ưu đãi Combo Sinh Viên</span>
-                  </div>
-                  <p className="text-xs sm:text-sm font-semibold text-[#1C1917] mt-0.5 truncate">
-                    {sponsoredEatery.name} — {sponsoredEatery.comboText}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setDetailEateryId(sponsoredEatery.id)}
-                    className="text-xs font-semibold text-[#1C1917] hover:text-[#EE3E2B] underline underline-offset-2 cursor-pointer"
-                  >
-                    Xem suất ăn
-                  </button>
-                  <a
-                    href={getGoogleMapsWalkingUrl(activeCampus, sponsoredEatery)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#EE3E2B] text-white text-xs font-semibold rounded-lg hover:bg-[#D63322]"
-                  >
-                    <Navigation className="w-3 h-3" />
-                    <span>Đi bộ {sponsoredEatery.walkMinutes[activeCampus]}p</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                </div>
-              </div>
-            )}
-
             {/* Result Counter */}
             <div className="flex items-center justify-between gap-3">
               <h1 className="font-display text-lg sm:text-xl font-bold text-[#1C1917] tabular-nums">
@@ -531,6 +585,9 @@ export default function App() {
                     eatery={eatery}
                     activeCampus={activeCampus}
                     selectedHour={selectedHour}
+                    deviceDefaultHour={deviceDefaultHour}
+                    liveCheckin={crowdCheckins[eatery.id]}
+                    nowMs={nowMs}
                     isSelected={selectedMapEateryId === eatery.id}
                     isBookmarked={bookmarkedSet.has(eatery.id)}
                     onSelect={(e) => setSelectedMapEateryId(e.id)}
@@ -547,13 +604,27 @@ export default function App() {
             <ChuaLangMap
               eateries={filteredEateries}
               activeCampus={activeCampus}
+              onSelectCampus={setActiveCampus}
               selectedHour={selectedHour}
               deviceDefaultHour={deviceDefaultHour}
               deviceClockText={deviceClockText}
+              nowMs={nowMs}
+              liveCheckinsByEatery={crowdCheckins}
               onHourChange={setSelectedHour}
               selectedEateryId={selectedMapEateryId}
               onSelectEatery={(e) => setSelectedMapEateryId(e.id)}
               onOpenDetail={(e) => setDetailEateryId(e.id)}
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              filterQuietNow={filterQuietNow}
+              onToggleQuietNow={() => setFilterQuietNow((v) => !v)}
+              filterUnder5Min={filterUnder5Min}
+              onToggleUnder5Min={() => setFilterUnder5Min((v) => !v)}
+              filterUnder25k={filterUnder25k}
+              onToggleUnder25k={() => setFilterUnder25k((v) => !v)}
+              selectedCategory={selectedCategory}
+              onCategoryChange={setSelectedCategory}
+              onResetFilters={resetAllFilters}
             />
           </aside>
         </div>
@@ -578,25 +649,42 @@ export default function App() {
               onClick={() => setActiveSection('contribute')}
               className="hover:text-[#1C1917] cursor-pointer"
             >
-              Đề xuất quán & Combo SV
+              Đăng tải quán
             </button>
           </div>
         </div>
       </footer>
 
       {/* Modals */}
+      {user && profileChecked && (!userAffiliation || forceOnboardingOpen) && (
+        <SchoolOnboardingModal
+          userName={user.displayName}
+          saving={savingAffiliation}
+          onConfirm={handleSaveAffiliation}
+        />
+      )}
+
       {detailEatery && (
         <EateryDetailModal
           eatery={detailEatery}
           activeCampus={activeCampus}
           selectedHour={selectedHour}
+          deviceDefaultHour={deviceDefaultHour}
+          nowMs={nowMs}
+          liveCheckin={crowdCheckins[detailEatery.id]}
           reviews={detailReviews}
           votedReviewIds={votedReviewIds}
           isBookmarked={bookmarkedSet.has(detailEatery.id)}
           user={user}
+          userAffiliation={userAffiliation}
           onClose={() => setDetailEateryId(null)}
           onToggleBookmark={handleToggleBookmark}
+          onEditEatery={(eateryToEdit) => {
+            setEditingEatery(eateryToEdit);
+            setActiveSection('contribute');
+          }}
           onSignIn={handleSignIn}
+          onRequireSchoolSelection={() => setForceOnboardingOpen(true)}
         />
       )}
 
@@ -605,6 +693,8 @@ export default function App() {
           eateries={allEateries}
           activeCampus={activeCampus}
           selectedHour={selectedHour}
+          deviceNow={deviceNow}
+          deviceClockText={deviceClockText}
           onClose={() => setActiveSection('explore')}
           onOpenDetail={(e) => {
             setSelectedMapEateryId(e.id);
@@ -632,13 +722,50 @@ export default function App() {
       {activeSection === 'contribute' && (
         <ContributeModal
           user={user}
-          onClose={() => setActiveSection('explore')}
+          editingEatery={editingEatery}
+          onClose={() => {
+            setEditingEatery(null);
+            setActiveSection('explore');
+          }}
           onSignIn={handleSignIn}
           onEateryCreated={(id) => {
+            setEditingEatery(null);
             setSelectedMapEateryId(id);
             setActiveSection('explore');
-            showToast('Đã thêm quán mới vào bản đồ Chùa Láng!');
+            showToast('Đã đăng tải quán mới lên bản đồ Chùa Láng!');
           }}
+          onEateryUpdated={(id) => {
+            setEditingEatery(null);
+            setSelectedMapEateryId(id);
+            setActiveSection('explore');
+            showToast('Đã cập nhật thông tin & vị trí ghim quán!');
+          }}
+        />
+      )}
+
+      {user && profileModalOpen && (
+        <UserProfileModal
+          user={user}
+          userAffiliation={userAffiliation}
+          eateries={allEateries}
+          activeCampus={activeCampus}
+          onClose={() => setProfileModalOpen(false)}
+          onOpenEatery={(eatery) => {
+            setSelectedMapEateryId(eatery.id);
+            setDetailEateryId(eatery.id);
+          }}
+          onEditEatery={(eatery) => {
+            setProfileModalOpen(false);
+            setEditingEatery(eatery);
+            setActiveSection('contribute');
+          }}
+          onOpenContribute={() => {
+            setEditingEatery(null);
+            setActiveSection('contribute');
+          }}
+          onChangeSchool={() => setForceOnboardingOpen(true)}
+          onSignOut={handleSignOut}
+          onNotify={showToast}
         />
       )}
     </div>
