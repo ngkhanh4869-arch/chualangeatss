@@ -25,6 +25,7 @@ import {
   Eatery,
   formatPriceVnd,
   formatWalkMinutesLabel,
+  isAdminEmail,
   ReviewItem,
   UserAffiliation,
 } from '../data/chuaLangData';
@@ -33,7 +34,6 @@ import {
   deleteMyReview,
   fetchMyEateries,
   fetchMyReviews,
-  isStudentEduEmail,
 } from '../services/langFoodService';
 
 interface UserProfileModalProps {
@@ -45,6 +45,7 @@ interface UserProfileModalProps {
   onOpenEatery: (eatery: Eatery) => void;
   onEditEatery: (eatery: Eatery) => void;
   onOpenContribute: () => void;
+  onOpenAdmin?: () => void;
   onChangeSchool: () => void;
   onSignOut: () => void;
   onNotify: (message: string) => void;
@@ -61,6 +62,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   onOpenEatery,
   onEditEatery,
   onOpenContribute,
+  onOpenAdmin,
   onChangeSchool,
   onSignOut,
   onNotify,
@@ -107,7 +109,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     return map;
   }, [eateries, myEateries]);
 
-  const isVerifiedEdu = isStudentEduEmail(user.email);
+  const isAdmin = isAdminEmail(user.email);
   const affiliationLabel =
     userAffiliation === 'Khách tự do'
       ? 'Khách tự do'
@@ -184,10 +186,10 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                   <GraduationCap className="w-3.5 h-3.5 text-[#EE3E2B]" />
                   {affiliationLabel}
                 </span>
-                {isVerifiedEdu && (
+                {isAdmin && (
                   <span className="inline-flex items-center gap-1 text-[#2D6A3E] font-semibold">
                     <ShieldCheck className="w-3.5 h-3.5" />
-                    Xác thực .edu.vn
+                    Quản trị viên
                   </span>
                 )}
                 {user.email && (
@@ -197,6 +199,19 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-2 mt-2">
+                {isAdmin && onOpenAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenAdmin();
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-[#1C1917] text-white rounded-md hover:bg-[#332E2A] transition-colors cursor-pointer"
+                  >
+                    <ShieldCheck className="w-3 h-3 text-[#FBBF24]" />
+                    Bảng quản trị
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -526,6 +541,21 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                           {liveMatch.reviewCount > 0 && (
                             <span className="text-[#57534E]">
                               · {liveMatch.reviewCount} đánh giá
+                            </span>
+                          )}
+                          {liveMatch.verificationStatus === 'pending' && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#D97706]/12 text-[#B45309] font-semibold">
+                              Chờ duyệt
+                            </span>
+                          )}
+                          {liveMatch.verificationStatus === 'verified' && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#15803D]/12 text-[#15803D] font-semibold">
+                              Đã xác minh
+                            </span>
+                          )}
+                          {liveMatch.verificationStatus === 'rejected' && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#B91C1C]/12 text-[#B91C1C] font-semibold">
+                              Bị từ chối
                             </span>
                           )}
                         </div>

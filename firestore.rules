@@ -36,11 +36,16 @@ service cloud.firestore {
       return isVerifiedSignedIn() && request.auth.token.email == 'ngkhanh4869@gmail.com';
     }
 
-    function isValidStudentEmail() {
-      return isVerifiedSignedIn()
-        && request.auth.token.email is string
-        && request.auth.token.email.size() <= 254
-        && request.auth.token.email.matches('.*\\.edu\\.vn$');
+    function userIsActive() {
+      return isAdmin()
+        || !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('accountStatus', 'active') == 'active';
+    }
+
+    function userNotBanned() {
+      return isAdmin()
+        || !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('accountStatus', 'active') != 'banned';
     }
 
     // 3. Entity Validation Blueprints
@@ -54,7 +59,8 @@ service cloud.firestore {
           'name', 'category', 'address', 'areaZone', 'priceMin', 'priceMax',
           'walkMinutesFtu', 'walkMinutesDav', 'walkMinutesVya', 'lat', 'lng',
           'mapX', 'mapY', 'hasAC', 'isFastTakeaway', 'signatureDish',
-          'foodImages', 'menuImages', 'authorUid', 'createdAt'
+          'foodImages', 'menuImages', 'authorUid', 'verificationStatus', 'moderationNote',
+          'createdAt', 'updatedAt'
         ])
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
         && data.category is string && data.category in ['Cơm & Xôi', 'Bún & Phở', 'Bánh mì & Ăn nhanh', 'Chè & Đồ uống', 'Mì & Quán ngồi']
@@ -86,7 +92,10 @@ service cloud.firestore {
           && (data.menuImages.size() <= 2 || (data.menuImages[2] is string && data.menuImages[2].size() <= 180000))
         ))
         && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
-        && data.createdAt is timestamp;
+        && (!('verificationStatus' in data) || (data.verificationStatus is string && data.verificationStatus in ['pending', 'verified', 'rejected']))
+        && (!('moderationNote' in data) || (data.moderationNote is string && data.moderationNote.size() <= 300))
+        && data.createdAt is timestamp
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
     function isValidReview(data) {
@@ -106,7 +115,6 @@ service cloud.firestore {
         && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
         && data.campus is string && data.campus in ['FTU', 'DAV', 'VYA', 'Khách tự do', 'Khác']
         && data.isStudentVerified is bool
-        && (!data.isStudentVerified || isValidStudentEmail())
         && data.hygieneRating is number && data.hygieneRating >= 1 && data.hygieneRating <= 5
         && data.speedRating is number && data.speedRating >= 1 && data.speedRating <= 5
         && data.overallRating is number && data.overallRating >= 1 && data.overallRating <= 5
@@ -166,9 +174,17 @@ service cloud.firestore {
 
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'affiliation', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'affiliation', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'affiliation', 'displayName', 'email', 'photoURL',
+          'role', 'accountStatus', 'createdAt', 'updatedAt'
+        ])
         && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
         && data.affiliation is string && data.affiliation in ['FTU', 'DAV', 'VYA', 'Khách tự do']
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 80))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 254))
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && (!('role' in data) || (data.role is string && data.role in ['user', 'admin']))
+        && (!('accountStatus' in data) || (data.accountStatus is string && data.accountStatus in ['active', 'muted', 'banned']))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -184,26 +200,72 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidFlagReport(data) {
+      return data.keys().hasAll([
+          'targetType', 'targetId', 'eateryId', 'targetTitle', 'reason',
+          'reporterUid', 'reporterName', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'targetType', 'targetId', 'eateryId', 'targetTitle', 'reason',
+          'reporterUid', 'reporterName', 'reporterEmail', 'status', 'adminNote',
+          'createdAt', 'updatedAt'
+        ])
+        && data.targetType is string && data.targetType in ['eatery', 'review']
+        && isValidId(data.targetId)
+        && isValidId(data.eateryId)
+        && data.targetTitle is string && data.targetTitle.size() >= 1 && data.targetTitle.size() <= 140
+        && data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 300
+        && data.reporterUid is string && data.reporterUid.size() >= 1 && data.reporterUid.size() <= 128
+        && data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 80
+        && (!('reporterEmail' in data) || (data.reporterEmail is string && data.reporterEmail.size() <= 254))
+        && data.status is string && data.status in ['open', 'resolved', 'dismissed']
+        && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 300))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // 4. Collection Rules
     match /eateries/{eateryId} {
       allow get: if isValidId(eateryId);
       allow list: if true;
       allow create: if isVerifiedSignedIn()
+        && userIsActive()
         && isValidId(eateryId)
         && isValidEatery(incoming())
         && incoming().authorUid == request.auth.uid
-        && incoming().createdAt == request.time;
+        && (!('verificationStatus' in incoming()) || incoming().verificationStatus == 'pending' || isAdmin())
+        && incoming().createdAt == request.time
+        && (!('updatedAt' in incoming()) || incoming().updatedAt == request.time);
       allow update: if isVerifiedSignedIn()
         && isValidId(eateryId)
         && isValidEatery(incoming())
-        && (existing().authorUid == request.auth.uid || isAdmin())
         && incoming().authorUid == existing().authorUid
         && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'category', 'address', 'areaZone', 'priceMin', 'priceMax',
-          'walkMinutesFtu', 'walkMinutesDav', 'walkMinutesVya', 'lat', 'lng', 'mapX', 'mapY',
-          'hasAC', 'isFastTakeaway', 'signatureDish', 'foodImages', 'menuImages'
-        ]);
+        && (
+          // Tier 1: Admin can verify, reject, or update eatery moderation fields
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'category', 'address', 'areaZone', 'priceMin', 'priceMax',
+              'walkMinutesFtu', 'walkMinutesDav', 'walkMinutesVya', 'lat', 'lng', 'mapX', 'mapY',
+              'hasAC', 'isFastTakeaway', 'signatureDish', 'foodImages', 'menuImages',
+              'verificationStatus', 'moderationNote', 'updatedAt'
+            ])
+          )
+          ||
+          // Tier 2: Active owner edits eatery (resets verificationStatus to pending for admin re-check)
+          (
+            existing().authorUid == request.auth.uid
+            && userIsActive()
+            && (!('verificationStatus' in incoming()) || incoming().verificationStatus == 'pending')
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'category', 'address', 'areaZone', 'priceMin', 'priceMax',
+              'walkMinutesFtu', 'walkMinutesDav', 'walkMinutesVya', 'lat', 'lng', 'mapX', 'mapY',
+              'hasAC', 'isFastTakeaway', 'signatureDish', 'foodImages', 'menuImages',
+              'verificationStatus', 'updatedAt'
+            ])
+          )
+        );
       allow delete: if isVerifiedSignedIn()
         && isValidId(eateryId)
         && (existing().authorUid == request.auth.uid || isAdmin());
@@ -213,6 +275,7 @@ service cloud.firestore {
       allow get: if isValidId(reviewId);
       allow list: if true;
       allow create: if isVerifiedSignedIn()
+        && userIsActive()
         && isValidId(reviewId)
         && isValidReview(incoming())
         && incoming().authorUid == request.auth.uid
@@ -230,6 +293,7 @@ service cloud.firestore {
           // Action 1: Author edits their own review content
           (
             existing().authorUid == request.auth.uid
+            && userIsActive()
             && incoming().helpfulCount == existing().helpfulCount
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'campus', 'hygieneRating', 'speedRating', 'overallRating',
@@ -240,14 +304,16 @@ service cloud.firestore {
           ||
           // Action 2: Verified user casts an atomic helpful vote (+1)
           (
-            incoming().helpfulCount == existing().helpfulCount + 1
+            userNotBanned()
+            && incoming().helpfulCount == existing().helpfulCount + 1
             && incoming().diff(existing()).affectedKeys().hasOnly(['helpfulCount', 'updatedAt'])
             && existsAfter(/databases/$(database)/documents/reviewVotes/$(reviewId + '_' + request.auth.uid))
           )
           ||
           // Action 3: Verified user removes their helpful vote (-1)
           (
-            incoming().helpfulCount == existing().helpfulCount - 1
+            userNotBanned()
+            && incoming().helpfulCount == existing().helpfulCount - 1
             && incoming().diff(existing()).affectedKeys().hasOnly(['helpfulCount', 'updatedAt'])
             && !existsAfter(/databases/$(database)/documents/reviewVotes/$(reviewId + '_' + request.auth.uid))
           )
@@ -264,6 +330,7 @@ service cloud.firestore {
       allow list: if isVerifiedSignedIn()
         && existing().authorUid == request.auth.uid;
       allow create: if isVerifiedSignedIn()
+        && userNotBanned()
         && isValidId(voteId)
         && isValidReviewVote(incoming())
         && incoming().authorUid == request.auth.uid
@@ -279,6 +346,7 @@ service cloud.firestore {
       allow get: if isValidId(checkinId);
       allow list: if true;
       allow create: if isVerifiedSignedIn()
+        && userIsActive()
         && isValidId(checkinId)
         && isValidCrowdCheckin(incoming())
         && incoming().authorUid == request.auth.uid
@@ -289,22 +357,63 @@ service cloud.firestore {
         && (existing().authorUid == request.auth.uid || isAdmin());
     }
 
+    match /flags/{flagId} {
+      allow get: if isValidId(flagId)
+        && (isAdmin() || (isVerifiedSignedIn() && existing().reporterUid == request.auth.uid));
+      allow list: if isAdmin()
+        || (isVerifiedSignedIn() && resource.data.reporterUid == request.auth.uid);
+      allow create: if isVerifiedSignedIn()
+        && userNotBanned()
+        && isValidId(flagId)
+        && isValidFlagReport(incoming())
+        && incoming().reporterUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(flagId)
+        && isValidFlagReport(incoming())
+        && incoming().reporterUid == existing().reporterUid
+        && incoming().targetType == existing().targetType
+        && incoming().targetId == existing().targetId
+        && incoming().eateryId == existing().eateryId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(flagId);
+    }
+
     match /users/{userId} {
-      allow get: if isOwner(userId) && isValidId(userId);
-      allow list: if false;
+      allow get: if (isOwner(userId) || isAdmin()) && isValidId(userId);
+      allow list: if isAdmin();
       allow create: if isOwner(userId)
         && isValidId(userId)
         && isValidUserProfile(incoming())
         && incoming().uid == request.auth.uid
+        && (!('accountStatus' in incoming()) || incoming().accountStatus == 'active')
+        && (!('role' in incoming()) || incoming().role == 'user' || isAdmin())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isOwner(userId)
-        && isValidId(userId)
+      allow update: if isValidId(userId)
         && isValidUserProfile(incoming())
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['affiliation', 'updatedAt']);
+        && (
+          (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'affiliation', 'displayName', 'email', 'photoURL', 'updatedAt'
+            ])
+          )
+          ||
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'affiliation', 'role', 'accountStatus', 'updatedAt'
+            ])
+          )
+        );
       allow delete: if false;
     }
 
@@ -327,6 +436,7 @@ service cloud.firestore {
       allow list: if isVerifiedSignedIn()
         && (existing().authorUid == request.auth.uid || isAdmin());
       allow create: if isVerifiedSignedIn()
+        && userIsActive()
         && isValidId(submissionId)
         && isValidComboSubmission(incoming())
         && incoming().authorUid == request.auth.uid

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   AlertTriangle,
   Bookmark,
+  CheckCircle2,
   ExternalLink,
   Navigation,
   Snowflake,
@@ -111,6 +112,17 @@ export const EateryCard: React.FC<EateryCardProps> = ({
               <h3 className="font-display text-[17px] font-extrabold tracking-tight text-[#1C1917] leading-snug hover:text-[#EE3E2B] transition-colors line-clamp-1">
                 {eatery.name}
               </h3>
+              {eatery.isCommunityAdded && eatery.verificationStatus === 'pending' && (
+                <span className="inline-block mt-0.5 text-[10px] font-semibold text-[#B45309]">
+                  Quán mới · Chờ admin duyệt
+                </span>
+              )}
+              {eatery.isCommunityAdded && eatery.verificationStatus === 'verified' && (
+                <span className="inline-flex items-center gap-0.5 mt-0.5 text-[10px] font-semibold text-[#15803D]">
+                  <CheckCircle2 className="w-3 h-3" />
+                  Đã xác minh
+                </span>
+              )}
             </button>
             <button
               type="button"

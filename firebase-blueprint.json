@@ -91,10 +91,25 @@
           "maxLength": 128,
           "description": "UID người đóng góp"
         },
+        "verificationStatus": {
+          "type": "string",
+          "enum": ["pending", "verified", "rejected"],
+          "description": "Trạng thái kiểm duyệt của quản trị viên"
+        },
+        "moderationNote": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Ghi chú duyệt hoặc từ chối từ quản trị viên"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
           "description": "Thời gian tạo"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Thời gian cập nhật"
         }
       },
       "required": [
@@ -149,7 +164,7 @@
         },
         "isStudentVerified": {
           "type": "boolean",
-          "description": "Xác thực bằng email .edu.vn"
+          "description": "Trạng thái tự động xác thực bình luận"
         },
         "hygieneRating": {
           "type": "number",
@@ -339,7 +354,7 @@
     },
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Thông tin trường học hoặc tư cách Khách tự do của người dùng sau khi đăng nhập.",
+      "description": "Thông tin tài khoản, trường học và trạng thái kiểm duyệt của người dùng.",
       "type": "object",
       "properties": {
         "uid": {
@@ -352,6 +367,31 @@
           "enum": ["FTU", "DAV", "VYA", "Khách tự do"],
           "description": "Trường theo học hoặc Khách tự do"
         },
+        "displayName": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Tên hiển thị Google"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 254,
+          "description": "Email tài khoản (chỉ chủ tài khoản và admin xem được)"
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Ảnh đại diện tài khoản"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "admin"],
+          "description": "Vai trò hệ thống"
+        },
+        "accountStatus": {
+          "type": "string",
+          "enum": ["active", "muted", "banned"],
+          "description": "Trạng thái hoạt động do quản trị viên kiểm soát"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -362,6 +402,81 @@
         }
       },
       "required": ["uid", "affiliation", "createdAt", "updatedAt"]
+    },
+    "FlagReport": {
+      "title": "FlagReport",
+      "description": "Báo cáo gắn cờ nội dung quán ăn hoặc bình luận gửi tới quản trị viên.",
+      "type": "object",
+      "properties": {
+        "targetType": {
+          "type": "string",
+          "enum": ["eatery", "review"]
+        },
+        "targetId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "eateryId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 300
+        },
+        "reporterUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "reporterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "reporterEmail": {
+          "type": "string",
+          "maxLength": 254
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "resolved", "dismissed"]
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "targetType",
+        "targetId",
+        "eateryId",
+        "targetTitle",
+        "reason",
+        "reporterUid",
+        "reporterName",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "CrowdCheckin": {
       "title": "CrowdCheckin",
@@ -428,6 +543,10 @@
     "/comboSubmissions/{submissionId}": {
       "schema": { "$ref": "#/entities/ComboSubmission" },
       "description": "Đăng ký gói tài trợ Combo Sinh Viên của chủ quán"
+    },
+    "/flags/{flagId}": {
+      "schema": { "$ref": "#/entities/FlagReport" },
+      "description": "Danh sách báo cáo gắn cờ quán ăn và bình luận cần quản trị viên kiểm tra"
     }
   }
 }

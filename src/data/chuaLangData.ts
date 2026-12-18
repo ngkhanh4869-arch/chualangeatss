@@ -170,9 +170,46 @@ export interface Eatery {
   warningNote?: string;
   isCommunityAdded?: boolean;
   authorUid?: string;
+  verificationStatus?: EateryVerificationStatus;
+  moderationNote?: string;
 }
 
 export type UserAffiliation = 'FTU' | 'DAV' | 'VYA' | 'Khách tự do';
+export type EateryVerificationStatus = 'pending' | 'verified' | 'rejected';
+export type AccountStatus = 'active' | 'muted' | 'banned';
+export type FlagStatus = 'open' | 'resolved' | 'dismissed';
+
+export const ADMIN_EMAIL = 'ngkhanh4869@gmail.com';
+
+export function isAdminEmail(email?: string | null): boolean {
+  return Boolean(email && email.toLowerCase() === ADMIN_EMAIL);
+}
+
+export interface ManagedUserProfile {
+  uid: string;
+  affiliation: UserAffiliation;
+  displayName: string;
+  email: string;
+  photoURL?: string;
+  role: 'user' | 'admin';
+  accountStatus: AccountStatus;
+  createdAtText: string;
+}
+
+export interface FlagReport {
+  id: string;
+  targetType: 'eatery' | 'review';
+  targetId: string;
+  eateryId: string;
+  targetTitle: string;
+  reason: string;
+  reporterUid: string;
+  reporterName: string;
+  reporterEmail?: string;
+  status: FlagStatus;
+  adminNote?: string;
+  createdAtText: string;
+}
 
 export const WALK_MINUTE_OPTIONS: { value: number; label: string }[] = [
   ...Array.from({ length: 15 }, (_, idx) => ({

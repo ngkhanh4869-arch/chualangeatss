@@ -1,7 +1,6 @@
 import React from 'react';
 import { User } from 'firebase/auth';
-import { ChevronDown, LogOut, MapPin, PlusCircle } from 'lucide-react';
-import { isStudentEduEmail } from '../services/langFoodService';
+import { ChevronDown, LogOut, MapPin, PlusCircle, ShieldCheck } from 'lucide-react';
 import { UserAffiliation } from '../data/chuaLangData';
 
 export type NavSection = 'explore' | 'decide' | 'bookmarks' | 'contribute';
@@ -13,6 +12,9 @@ interface NavbarProps {
   user: User | null;
   userAffiliation: UserAffiliation | null;
   authLoading: boolean;
+  isAdmin?: boolean;
+  adminAlertCount?: number;
+  onOpenAdmin?: () => void;
   onOpenProfile: () => void;
   onSignIn: () => void;
   onSignOut: () => void;
@@ -25,19 +27,19 @@ export const Navbar: React.FC<NavbarProps> = ({
   user,
   userAffiliation,
   authLoading,
+  isAdmin = false,
+  adminAlertCount = 0,
+  onOpenAdmin,
   onOpenProfile,
   onSignIn,
   onSignOut,
 }) => {
   const userInitial = (user?.displayName || user?.email || 'S').trim().charAt(0).toUpperCase();
-  const isVerifiedEdu = user ? isStudentEduEmail(user.email) : false;
   const affiliationLabel =
     userAffiliation === 'Khách tự do'
       ? 'Khách tự do'
       : userAffiliation
-      ? `Sinh viên ${userAffiliation}${isVerifiedEdu ? ' · .edu.vn' : ''}`
-      : isVerifiedEdu
-      ? 'Đã xác thực .edu.vn'
+      ? `Sinh viên ${userAffiliation}`
       : 'Tài khoản Google';
 
   return (
@@ -119,8 +121,24 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
         </nav>
 
-        {/* Zone 3: 1 primary action */}
+        {/* Zone 3: Primary User & Admin Actions */}
         <div className="flex items-center gap-2 shrink-0">
+          {isAdmin && onOpenAdmin && (
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              title="Mở bảng quản trị duyệt quán, báo cáo & tài khoản"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-lg bg-[#1C1917] text-white hover:bg-[#332E2A] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-[#FBBF24]" />
+              <span className="hidden sm:inline">Quản trị</span>
+              {adminAlertCount > 0 && (
+                <span className="px-1.5 py-px rounded bg-[#EE3E2B] text-white font-mono text-[10px] tabular-nums">
+                  {adminAlertCount}
+                </span>
+              )}
+            </button>
+          )}
           {authLoading ? (
             <div className="h-9 w-32 rounded-lg bg-[#E5DFD7]/60 animate-pulse" />
           ) : user ? (

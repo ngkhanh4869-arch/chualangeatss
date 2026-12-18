@@ -1,33 +1,42 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import {
+  AlertTriangle,
   Check,
   RotateCcw,
   Search,
 } from 'lucide-react';
 import { auth, googleProvider } from './lib/firebase';
 import {
+  AccountStatus,
   CAMPUSES,
   CampusId,
   CrowdCheckin,
   Eatery,
   EateryCategory,
+  FlagReport,
   formatDeviceClock,
   getDefaultPeriodHour,
   getEffectiveEateryBusyness,
+  isAdminEmail,
+  ManagedUserProfile,
   ReviewItem,
   SEED_EATERIES,
   SEED_REVIEWS,
   UserAffiliation,
 } from './data/chuaLangData';
 import {
-  fetchUserAffiliation,
+  fetchUserProfileState,
   saveUserAffiliation,
+  subscribeAdminFlags,
+  subscribeAdminUsers,
   subscribeCommunityEateries,
   subscribeCrowdCheckins,
+  subscribeMyFlags,
   subscribeReviews,
   subscribeUserBookmarks,
   subscribeUserVotes,
+  syncExistingUserIdentity,
   toggleBookmark,
   UserBookmark,
 } from './services/langFoodService';
@@ -40,6 +49,7 @@ import { BookmarksModal } from './components/BookmarksModal';
 import { ContributeModal } from './components/ContributeModal';
 import { SchoolOnboardingModal } from './components/SchoolOnboardingModal';
 import { UserProfileModal } from './components/UserProfileModal';
+import { AdminModerationModal } from './components/AdminModerationModal';
 
 type SortOption = 'nearest' | 'cheapest' | 'hygiene';
 
@@ -56,6 +66,7 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [userAffiliation, setUserAffiliation] = useState<UserAffiliation | null>(null);
+  const [accountStatus, setAccountStatus] = useState<AccountStatus>('active');
   const [profileChecked, setProfileChecked] = useState<boolean>(false);
   const [savingAffiliation, setSavingAffiliation] = useState<boolean>(false);
   const [forceOnboardingOpen, setForceOnboardingOpen] = useState<boolean>(false);
@@ -66,6 +77,11 @@ export default function App() {
   const [crowdCheckins, setCrowdCheckins] = useState<Record<string, CrowdCheckin>>({});
   const [bookmarks, setBookmarks] = useState<UserBookmark[]>([]);
   const [votedReviewIds, setVotedReviewIds] = useState<Set<string>>(new Set());
+  const [myFlaggedKeys, setMyFlaggedKeys] = useState<Set<string>>(new Set());
+  const [adminFlags, setAdminFlags] = useState<FlagReport[]>([]);
+  const [adminUsers, setAdminUsers] = useState<ManagedUserProfile[]>([]);
+
+  const isAdmin = Boolean(user && isAdminEmail(user.email));
 
   // Explorer filters & selection
   const [activeCampus, setActiveCampus] = useState<CampusId>('FTU');
@@ -99,6 +115,7 @@ export default function App() {
   const [detailEateryId, setDetailEateryId] = useState<string | null>(null);
   const [editingEatery, setEditingEatery] = useState<Eatery | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState<boolean>(false);
+  const [adminModalOpen, setAdminModalOpen] = useState<boolean>(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
@@ -138,41 +155,79 @@ export default function App() {
     };
   }, []);
 
-  // User-scoped profile affiliation, bookmarks & helpful votes
+  // User-scoped profile affiliation, bookmarks, votes & flags
   useEffect(() => {
     if (!authReady || !user?.uid) {
       setBookmarks([]);
       setVotedReviewIds(new Set());
+      setMyFlaggedKeys(new Set());
       setUserAffiliation(null);
+      setAccountStatus('active');
       setProfileChecked(false);
       setForceOnboardingOpen(false);
       setProfileModalOpen(false);
+      setAdminModalOpen(false);
       return;
     }
 
     let cancelled = false;
     setProfileChecked(false);
-    fetchUserAffiliation(user.uid)
-      .then((affiliation) => {
+    fetchUserProfileState(user.uid)
+      .then((profile) => {
         if (cancelled) return;
-        setUserAffiliation(affiliation);
-        setProfileChecked(true);
-        if (affiliation === 'FTU' || affiliation === 'DAV' || affiliation === 'VYA') {
-          setActiveCampus(affiliation);
+        if (profile) {
+          setUserAffiliation(profile.affiliation);
+          setAccountStatus(profile.accountStatus);
+          if (
+            profile.affiliation === 'FTU' ||
+            profile.affiliation === 'DAV' ||
+            profile.affiliation === 'VYA'
+          ) {
+            setActiveCampus(profile.affiliation);
+          }
+        } else {
+          setUserAffiliation(null);
+          setAccountStatus('active');
         }
+        setProfileChecked(true);
       })
       .catch(() => {
         if (!cancelled) setProfileChecked(true);
       });
 
+    syncExistingUserIdentity();
+
     const unsubBookmarks = subscribeUserBookmarks(user.uid, (items) => setBookmarks(items));
     const unsubVotes = subscribeUserVotes(user.uid, (ids) => setVotedReviewIds(ids));
+    const unsubMyFlags = subscribeMyFlags(user.uid, (keys) => setMyFlaggedKeys(keys));
     return () => {
       cancelled = true;
       unsubBookmarks();
       unsubVotes();
+      unsubMyFlags();
     };
   }, [authReady, user?.uid]);
+
+  // Admin-scoped moderation feeds (flags & user accounts)
+  useEffect(() => {
+    if (!authReady || !isAdmin) {
+      setAdminFlags([]);
+      setAdminUsers([]);
+      return;
+    }
+    const unsubFlags = subscribeAdminFlags(
+      (items) => setAdminFlags(items),
+      () => {}
+    );
+    const unsubUsers = subscribeAdminUsers(
+      (items) => setAdminUsers(items),
+      () => {}
+    );
+    return () => {
+      unsubFlags();
+      unsubUsers();
+    };
+  }, [authReady, isAdmin]);
 
   const handleSaveAffiliation = async (affiliation: UserAffiliation) => {
     setSavingAffiliation(true);
@@ -238,6 +293,26 @@ export default function App() {
     });
   }, [communityEateries, allReviews]);
 
+  const visibleEateries = useMemo(() => {
+    return allEateries.filter((e) => {
+      if (!e.isCommunityAdded) return true;
+      const status = e.verificationStatus || 'verified';
+      if (status === 'verified') return true;
+      if (isAdmin) return true;
+      if (status === 'pending' && user && e.authorUid === user.uid) return true;
+      return false;
+    });
+  }, [allEateries, isAdmin, user]);
+
+  const adminAlertCount = useMemo(() => {
+    if (!isAdmin) return 0;
+    const pendingEateries = communityEateries.filter(
+      (e) => e.verificationStatus === 'pending'
+    ).length;
+    const openFlags = adminFlags.filter((f) => f.status === 'open').length;
+    return pendingEateries + openFlags;
+  }, [isAdmin, communityEateries, adminFlags]);
+
   const bookmarkedSet = useMemo(
     () => new Set(bookmarks.map((b) => b.eateryId)),
     [bookmarks]
@@ -245,7 +320,7 @@ export default function App() {
 
   const filteredEateries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const list = allEateries.filter((e) => {
+    const list = visibleEateries.filter((e) => {
       if (selectedCategory !== 'Tất cả' && e.category !== selectedCategory) return false;
       if (filterUnder25k && e.priceMin > 25000) return false;
       if (filterUnder5Min && e.walkMinutes[activeCampus] > 5) return false;
@@ -278,7 +353,7 @@ export default function App() {
       return b.hygieneScore - a.hygieneScore;
     });
   }, [
-    allEateries,
+    visibleEateries,
     crowdCheckins,
     searchQuery,
     selectedCategory,
@@ -363,10 +438,26 @@ export default function App() {
         user={user}
         userAffiliation={userAffiliation}
         authLoading={!authReady}
+        isAdmin={isAdmin}
+        adminAlertCount={adminAlertCount}
+        onOpenAdmin={() => setAdminModalOpen(true)}
         onOpenProfile={() => setProfileModalOpen(true)}
         onSignIn={handleSignIn}
         onSignOut={handleSignOut}
       />
+
+      {user && accountStatus !== 'active' && (
+        <div className="bg-[#FEF2F2] border-b border-[#FECACA] px-4 sm:px-6 py-2.5 text-xs text-[#991B1B]">
+          <div className="max-w-[1440px] mx-auto flex items-center gap-2 font-medium">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-[#B91C1C]" />
+            <span>
+              {accountStatus === 'banned'
+                ? 'Tài khoản của bạn đang bị khóa bởi Quản trị viên nên không thể đăng bài, bình chọn hoặc gắn cờ.'
+                : 'Tài khoản của bạn đang bị hạn chế đăng quán, viết bình luận và check-in đông đúc bởi Quản trị viên.'}
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Toast Notification */}
       {toastMsg && (
@@ -674,6 +765,7 @@ export default function App() {
           liveCheckin={crowdCheckins[detailEatery.id]}
           reviews={detailReviews}
           votedReviewIds={votedReviewIds}
+          flaggedKeys={myFlaggedKeys}
           isBookmarked={bookmarkedSet.has(detailEatery.id)}
           user={user}
           userAffiliation={userAffiliation}
@@ -685,12 +777,13 @@ export default function App() {
           }}
           onSignIn={handleSignIn}
           onRequireSchoolSelection={() => setForceOnboardingOpen(true)}
+          onNotify={showToast}
         />
       )}
 
       {activeSection === 'decide' && (
         <DecideForMeModal
-          eateries={allEateries}
+          eateries={visibleEateries}
           activeCampus={activeCampus}
           selectedHour={selectedHour}
           deviceNow={deviceNow}
@@ -732,13 +825,21 @@ export default function App() {
             setEditingEatery(null);
             setSelectedMapEateryId(id);
             setActiveSection('explore');
-            showToast('Đã đăng tải quán mới lên bản đồ Chùa Láng!');
+            showToast(
+              isAdmin
+                ? 'Đã đăng tải và xác minh quán mới lên bản đồ Chùa Láng!'
+                : 'Đã gửi quán mới! Quán đang chờ Quản trị viên xác minh.'
+            );
           }}
           onEateryUpdated={(id) => {
             setEditingEatery(null);
             setSelectedMapEateryId(id);
             setActiveSection('explore');
-            showToast('Đã cập nhật thông tin & vị trí ghim quán!');
+            showToast(
+              isAdmin
+                ? 'Đã cập nhật thông tin & vị trí ghim quán!'
+                : 'Đã cập nhật quán và gửi lại cho Quản trị viên xác minh.'
+            );
           }}
         />
       )}
@@ -763,8 +864,31 @@ export default function App() {
             setEditingEatery(null);
             setActiveSection('contribute');
           }}
+          onOpenAdmin={isAdmin ? () => setAdminModalOpen(true) : undefined}
           onChangeSchool={() => setForceOnboardingOpen(true)}
           onSignOut={handleSignOut}
+          onNotify={showToast}
+        />
+      )}
+
+      {user && isAdmin && adminModalOpen && (
+        <AdminModerationModal
+          user={user}
+          eateries={allEateries}
+          reviews={allReviews}
+          flags={adminFlags}
+          users={adminUsers}
+          activeCampus={activeCampus}
+          onClose={() => setAdminModalOpen(false)}
+          onOpenEatery={(eatery) => {
+            setSelectedMapEateryId(eatery.id);
+            setDetailEateryId(eatery.id);
+          }}
+          onEditEatery={(eatery) => {
+            setAdminModalOpen(false);
+            setEditingEatery(eatery);
+            setActiveSection('contribute');
+          }}
           onNotify={showToast}
         />
       )}

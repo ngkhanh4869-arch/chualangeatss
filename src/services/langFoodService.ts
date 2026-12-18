@@ -18,13 +18,19 @@ import {
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
+  AccountStatus,
   AreaZone,
   CampusId,
   computeCoordsFromMapPoint,
   CrowdCheckin,
   Eatery,
   EateryCategory,
+  EateryVerificationStatus,
+  FlagReport,
+  FlagStatus,
+  isAdminEmail,
   LIVE_CHECKIN_TTL_MS,
+  ManagedUserProfile,
   ReviewItem,
   UserAffiliation,
 } from '../data/chuaLangData';
@@ -65,19 +71,39 @@ export function isStudentEduEmail(email?: string | null): boolean {
 
 const VALID_AFFILIATIONS: UserAffiliation[] = ['FTU', 'DAV', 'VYA', 'Khách tự do'];
 
-export async function fetchUserAffiliation(uid: string): Promise<UserAffiliation | null> {
+export interface UserProfileState {
+  affiliation: UserAffiliation;
+  accountStatus: AccountStatus;
+  role: 'user' | 'admin';
+}
+
+export async function fetchUserProfileState(uid: string): Promise<UserProfileState | null> {
   const path = `users/${uid}`;
   try {
     const snap = await getDoc(doc(db, 'users', uid));
     if (!snap.exists()) return null;
-    const raw = snap.data().affiliation;
-    if (typeof raw === 'string' && VALID_AFFILIATIONS.includes(raw as UserAffiliation)) {
-      return raw as UserAffiliation;
+    const data = snap.data();
+    const rawAff = data.affiliation;
+    if (typeof rawAff !== 'string' || !VALID_AFFILIATIONS.includes(rawAff as UserAffiliation)) {
+      return null;
     }
-    return null;
+    const rawStatus = data.accountStatus;
+    const accountStatus: AccountStatus =
+      rawStatus === 'muted' || rawStatus === 'banned' ? rawStatus : 'active';
+    const role: 'user' | 'admin' = data.role === 'admin' ? 'admin' : 'user';
+    return {
+      affiliation: rawAff as UserAffiliation,
+      accountStatus,
+      role,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
+}
+
+export async function fetchUserAffiliation(uid: string): Promise<UserAffiliation | null> {
+  const profile = await fetchUserProfileState(uid);
+  return profile ? profile.affiliation : null;
 }
 
 export async function saveUserAffiliation(affiliation: UserAffiliation): Promise<void> {
@@ -86,23 +112,66 @@ export async function saveUserAffiliation(affiliation: UserAffiliation): Promise
 
   const path = `users/${user.uid}`;
   const ref = doc(db, 'users', user.uid);
+  const displayName = (user.displayName || 'Sinh viên Chùa Láng').trim().slice(0, 80);
+  const email = (user.email || '').trim().slice(0, 254);
+  const photoURL = (user.photoURL || '').trim().slice(0, 500);
+
   try {
     const existing = await getDoc(ref);
     if (existing.exists()) {
-      await updateDoc(ref, {
+      const updatePayload: Record<string, unknown> = {
         affiliation,
+        displayName,
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (email) updatePayload.email = email;
+      if (photoURL) updatePayload.photoURL = photoURL;
+      await updateDoc(ref, updatePayload);
     } else {
-      await setDoc(ref, {
+      const createPayload: Record<string, unknown> = {
         uid: user.uid,
         affiliation,
+        displayName,
+        role: isAdminEmail(user.email) ? 'admin' : 'user',
+        accountStatus: 'active',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (email) createPayload.email = email;
+      if (photoURL) createPayload.photoURL = photoURL;
+      await setDoc(ref, createPayload);
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function syncExistingUserIdentity(): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) return;
+  const ref = doc(db, 'users', user.uid);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return;
+    const data = snap.data();
+    const displayName = (user.displayName || 'Sinh viên Chùa Láng').trim().slice(0, 80);
+    const email = (user.email || '').trim().slice(0, 254);
+    const photoURL = (user.photoURL || '').trim().slice(0, 500);
+    if (
+      data.displayName !== displayName ||
+      (email && data.email !== email) ||
+      (photoURL && data.photoURL !== photoURL)
+    ) {
+      const updatePayload: Record<string, unknown> = {
+        displayName,
+        updatedAt: serverTimestamp(),
+      };
+      if (email) updatePayload.email = email;
+      if (photoURL) updatePayload.photoURL = photoURL;
+      await updateDoc(ref, updatePayload);
+    }
+  } catch {
+    // Non-blocking metadata sync
   }
 }
 
@@ -118,6 +187,11 @@ function mapEateryDoc(id: string, data: Record<string, unknown>): Eatery {
   const menuImages = Array.isArray(data.menuImages)
     ? data.menuImages.filter((u): u is string => typeof u === 'string' && u.length > 0).slice(0, 3)
     : [];
+  const rawVer = data.verificationStatus;
+  const verificationStatus: EateryVerificationStatus =
+    rawVer === 'pending' || rawVer === 'rejected' || rawVer === 'verified'
+      ? rawVer
+      : 'verified';
   return {
     id,
     name: String(data.name || ''),
@@ -159,6 +233,8 @@ function mapEateryDoc(id: string, data: Record<string, unknown>): Eatery {
     menuImages,
     isCommunityAdded: true,
     authorUid: String(data.authorUid || ''),
+    verificationStatus,
+    moderationNote: data.moderationNote ? String(data.moderationNote) : undefined,
   };
 }
 
@@ -427,7 +503,6 @@ export async function createReview(params: {
   const cleanName = (user.displayName || 'Sinh viên Chùa Láng').trim().slice(0, 80);
   const cleanComment = params.comment.trim().slice(0, 800);
   const cleanDish = params.recommendedDish.trim().slice(0, 100);
-  const verifiedEdu = Boolean(user.emailVerified && isStudentEduEmail(user.email));
   const cleanPhotos = (params.photos || [])
     .filter((img) => typeof img === 'string' && img.length > 0 && img.length <= 180000)
     .slice(0, 2);
@@ -437,7 +512,7 @@ export async function createReview(params: {
     authorUid: user.uid,
     authorName: cleanName || 'Sinh viên Chùa Láng',
     campus: params.campus,
-    isStudentVerified: verifiedEdu,
+    isStudentVerified: true,
     hygieneRating: Math.min(5, Math.max(1, Math.round(params.hygieneRating))),
     speedRating: Math.min(5, Math.max(1, Math.round(params.speedRating))),
     overallRating: Math.min(5, Math.max(1, Math.round(params.overallRating))),
@@ -600,7 +675,9 @@ export async function submitNewEatery(params: EateryFormPayload): Promise<string
     isFastTakeaway: Boolean(params.isFastTakeaway),
     signatureDish: params.signatureDish.trim().slice(0, 120),
     authorUid: user.uid,
+    verificationStatus: isAdminEmail(user.email) ? 'verified' : 'pending',
     createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
   };
 
   if (cleanFoodImages.length > 0) {
@@ -661,7 +738,213 @@ export async function updateMyEatery(
       signatureDish: params.signatureDish.trim().slice(0, 120),
       foodImages: cleanFoodImages,
       menuImages: cleanMenuImages,
+      verificationStatus: isAdminEmail(user.email) ? 'verified' : 'pending',
+      updatedAt: serverTimestamp(),
     });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function submitFlagReport(params: {
+  targetType: 'eatery' | 'review';
+  targetId: string;
+  eateryId: string;
+  targetTitle: string;
+  reason: string;
+}): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Vui lòng đăng nhập để gắn cờ báo cáo nội dung.');
+
+  const cleanReason = params.reason.trim().slice(0, 300);
+  if (cleanReason.length < 3) {
+    throw new Error('Vui lòng nhập hoặc chọn lý do báo cáo (tối thiểu 3 ký tự).');
+  }
+
+  const flagId = `${params.targetType}_${params.targetId}_${user.uid}`.slice(0, 128);
+  const path = `flags/${flagId}`;
+  const cleanName = (user.displayName || 'Sinh viên Chùa Láng').trim().slice(0, 80);
+  const cleanTitle = params.targetTitle.trim().slice(0, 140) || 'Nội dung cộng đồng';
+
+  const payload: Record<string, unknown> = {
+    targetType: params.targetType,
+    targetId: params.targetId,
+    eateryId: params.eateryId,
+    targetTitle: cleanTitle,
+    reason: cleanReason,
+    reporterUid: user.uid,
+    reporterName: cleanName || 'Sinh viên Chùa Láng',
+    status: 'open',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (user.email) {
+    payload.reporterEmail = user.email.trim().slice(0, 254);
+  }
+
+  try {
+    await setDoc(doc(db, 'flags', flagId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export function subscribeMyFlags(
+  uid: string,
+  onData: (flaggedKeys: Set<string>) => void
+): () => void {
+  const path = 'flags';
+  const q = query(collection(db, path), where('reporterUid', '==', uid), limit(150));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const keys = new Set<string>();
+      snapshot.docs.forEach((d) => {
+        const data = d.data();
+        if (data.targetType && data.targetId) {
+          keys.add(`${String(data.targetType)}:${String(data.targetId)}`);
+        }
+      });
+      onData(keys);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+function mapFlagDoc(id: string, data: Record<string, unknown>): FlagReport {
+  const rawStatus = data.status;
+  const status: FlagStatus =
+    rawStatus === 'resolved' || rawStatus === 'dismissed' ? rawStatus : 'open';
+  return {
+    id,
+    targetType: data.targetType === 'review' ? 'review' : 'eatery',
+    targetId: String(data.targetId || ''),
+    eateryId: String(data.eateryId || ''),
+    targetTitle: String(data.targetTitle || ''),
+    reason: String(data.reason || ''),
+    reporterUid: String(data.reporterUid || ''),
+    reporterName: String(data.reporterName || 'Sinh viên'),
+    reporterEmail: data.reporterEmail ? String(data.reporterEmail) : undefined,
+    status,
+    adminNote: data.adminNote ? String(data.adminNote) : undefined,
+    createdAtText: formatTimestampVi(data.createdAt),
+  };
+}
+
+export function subscribeAdminFlags(
+  onData: (flags: FlagReport[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const path = 'flags';
+  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(150));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      onData(snapshot.docs.map((d) => mapFlagDoc(d.id, d.data())));
+    },
+    (error) => {
+      if (onError) onError(error);
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export function subscribeAdminUsers(
+  onData: (users: ManagedUserProfile[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const path = 'users';
+  const q = query(collection(db, path), orderBy('updatedAt', 'desc'), limit(200));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: ManagedUserProfile[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        const rawAff = String(data.affiliation || 'FTU');
+        const affiliation: UserAffiliation = VALID_AFFILIATIONS.includes(rawAff as UserAffiliation)
+          ? (rawAff as UserAffiliation)
+          : 'FTU';
+        const rawStatus = data.accountStatus;
+        const accountStatus: AccountStatus =
+          rawStatus === 'muted' || rawStatus === 'banned' ? rawStatus : 'active';
+        return {
+          uid: String(data.uid || d.id),
+          affiliation,
+          displayName: String(data.displayName || 'Người dùng Chùa Láng'),
+          email: String(data.email || ''),
+          photoURL: data.photoURL ? String(data.photoURL) : undefined,
+          role: data.role === 'admin' ? 'admin' : 'user',
+          accountStatus,
+          createdAtText: formatTimestampVi(data.createdAt),
+        };
+      });
+      onData(items);
+    },
+    (error) => {
+      if (onError) onError(error);
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export async function moderateEatery(
+  eateryId: string,
+  verificationStatus: EateryVerificationStatus,
+  moderationNote?: string
+): Promise<void> {
+  const path = `eateries/${eateryId}`;
+  const payload: Record<string, unknown> = {
+    verificationStatus,
+    updatedAt: serverTimestamp(),
+  };
+  if (typeof moderationNote === 'string') {
+    payload.moderationNote = moderationNote.trim().slice(0, 300);
+  }
+  try {
+    await updateDoc(doc(db, 'eateries', eateryId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateFlagStatus(
+  flagId: string,
+  status: FlagStatus,
+  adminNote?: string
+): Promise<void> {
+  const path = `flags/${flagId}`;
+  const payload: Record<string, unknown> = {
+    status,
+    updatedAt: serverTimestamp(),
+  };
+  if (typeof adminNote === 'string' && adminNote.trim().length > 0) {
+    payload.adminNote = adminNote.trim().slice(0, 300);
+  }
+  try {
+    await updateDoc(doc(db, 'flags', flagId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminUpdateUserAccount(
+  uid: string,
+  updates: {
+    accountStatus?: AccountStatus;
+    affiliation?: UserAffiliation;
+  }
+): Promise<void> {
+  const path = `users/${uid}`;
+  const payload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  if (updates.accountStatus) payload.accountStatus = updates.accountStatus;
+  if (updates.affiliation) payload.affiliation = updates.affiliation;
+  try {
+    await updateDoc(doc(db, 'users', uid), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }

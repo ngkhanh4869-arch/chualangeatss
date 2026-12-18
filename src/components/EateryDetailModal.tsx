@@ -9,12 +9,12 @@ import {
   Clock,
   ExternalLink,
   FileText,
+  Flag,
   Footprints,
   ImagePlus,
   Navigation,
   Pencil,
   Radio,
-  ShieldCheck,
   Snowflake,
   Star,
   ThumbsUp,
@@ -40,8 +40,8 @@ import {
 import { compressImageFile } from '../lib/imageUtils';
 import {
   createReview,
-  isStudentEduEmail,
   submitCrowdCheckin,
+  submitFlagReport,
   toggleHelpfulVote,
 } from '../services/langFoodService';
 
@@ -54,6 +54,7 @@ interface EateryDetailModalProps {
   liveCheckin?: CrowdCheckin;
   reviews: ReviewItem[];
   votedReviewIds: Set<string>;
+  flaggedKeys?: Set<string>;
   isBookmarked: boolean;
   user: User | null;
   userAffiliation: UserAffiliation | null;
@@ -62,6 +63,7 @@ interface EateryDetailModalProps {
   onEditEatery?: (eatery: Eatery) => void;
   onSignIn: () => void;
   onRequireSchoolSelection: () => void;
+  onNotify?: (msg: string) => void;
 }
 
 export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
@@ -73,6 +75,7 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
   liveCheckin,
   reviews,
   votedReviewIds,
+  flaggedKeys,
   isBookmarked,
   user,
   userAffiliation,
@@ -81,8 +84,9 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
   onEditEatery,
   onSignIn,
   onRequireSchoolSelection,
+  onNotify,
 }) => {
-  const [reviewFilter, setReviewFilter] = useState<'all' | 'verified' | 'warning'>('all');
+  const [reviewFilter, setReviewFilter] = useState<'all' | 'positive' | 'negative'>('all');
   const [hygieneRating, setHygieneRating] = useState<number>(5);
   const [speedRating, setSpeedRating] = useState<number>(5);
   const [overallRating, setOverallRating] = useState<number>(5);
@@ -103,6 +107,14 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
   } | null>(null);
   const [votingId, setVotingId] = useState<string | null>(null);
   const [previewImage, setPreviewImage] = useState<{ src: string; caption: string } | null>(null);
+  const [flagTarget, setFlagTarget] = useState<{
+    targetType: 'eatery' | 'review';
+    targetId: string;
+    targetTitle: string;
+  } | null>(null);
+  const [flagReason, setFlagReason] = useState<string>('');
+  const [flagSubmitting, setFlagSubmitting] = useState<boolean>(false);
+  const [flagError, setFlagError] = useState<string | null>(null);
 
   const isFreeUser = userAffiliation === 'Khách tự do';
   const lockedCampusGate: CampusId | null =
@@ -142,11 +154,63 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
 
   const filteredReviews = useMemo(() => {
     return reviews.filter((rev) => {
-      if (reviewFilter === 'verified') return rev.isStudentVerified;
-      if (reviewFilter === 'warning') return rev.isWarning;
+      if (reviewFilter === 'positive') return !rev.isWarning && rev.overallRating >= 4;
+      if (reviewFilter === 'negative') return rev.isWarning || rev.overallRating <= 3;
       return true;
     });
   }, [reviews, reviewFilter]);
+
+  const positiveCount = useMemo(
+    () => reviews.filter((r) => !r.isWarning && r.overallRating >= 4).length,
+    [reviews]
+  );
+  const negativeCount = useMemo(
+    () => reviews.filter((r) => r.isWarning || r.overallRating <= 3).length,
+    [reviews]
+  );
+
+  const openFlagModal = (
+    targetType: 'eatery' | 'review',
+    targetId: string,
+    targetTitle: string
+  ) => {
+    if (!user) {
+      onSignIn();
+      return;
+    }
+    setFlagTarget({ targetType, targetId, targetTitle });
+    setFlagReason(
+      targetType === 'eatery'
+        ? 'Thông tin quán sai / Quán đã đóng cửa'
+        : 'Bình luận spam hoặc ngôn từ không phù hợp'
+    );
+    setFlagError(null);
+  };
+
+  const handleFlagSubmit = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    if (!flagTarget) return;
+    setFlagSubmitting(true);
+    setFlagError(null);
+    try {
+      await submitFlagReport({
+        targetType: flagTarget.targetType,
+        targetId: flagTarget.targetId,
+        eateryId: eatery.id,
+        targetTitle: flagTarget.targetTitle,
+        reason: flagReason,
+      });
+      setFlagTarget(null);
+      setFlagReason('');
+      onNotify?.('Đã gắn cờ báo cáo gửi tới quản trị viên kiểm tra.');
+    } catch (err) {
+      setFlagError(
+        err instanceof Error ? err.message : 'Không thể gửi báo cáo lúc này. Vui lòng thử lại.'
+      );
+    } finally {
+      setFlagSubmitting(false);
+    }
+  };
 
   const effectiveBusy = getEffectiveEateryBusyness(
     eatery,
@@ -297,6 +361,22 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
               <span className="tabular-nums font-semibold text-[#1C1917]">
                 {formatWalkMinutesLabel(eatery.walkMinutes[activeCampus])} từ {CAMPUSES[activeCampus].shortName}
               </span>
+              {eatery.isCommunityAdded && eatery.verificationStatus === 'pending' && (
+                <span className="px-1.5 py-0.5 rounded bg-[#D97706]/15 text-[#B45309] font-sans font-bold normal-case">
+                  Chờ admin duyệt
+                </span>
+              )}
+              {eatery.isCommunityAdded && eatery.verificationStatus === 'verified' && (
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#15803D]/12 text-[#15803D] font-sans font-bold normal-case">
+                  <CheckCircle2 className="w-3 h-3" />
+                  Đã xác minh
+                </span>
+              )}
+              {eatery.isCommunityAdded && eatery.verificationStatus === 'rejected' && (
+                <span className="px-1.5 py-0.5 rounded bg-[#B91C1C]/12 text-[#B91C1C] font-sans font-bold normal-case">
+                  Chưa được duyệt
+                </span>
+              )}
             </div>
             <h2
               id="eatery-detail-title"
@@ -314,7 +394,7 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
               </p>
             )}
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
             {canAuthorEdit && (
               <button
                 type="button"
@@ -328,6 +408,23 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
                 <span className="hidden sm:inline">Chỉnh sửa</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={() =>
+                openFlagModal('eatery', eatery.id, `${eatery.name} (${eatery.address})`)
+              }
+              title="Gắn cờ báo cáo quán ăn sai thông tin"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                flaggedKeys?.has(`eatery:${eatery.id}`)
+                  ? 'bg-[#B91C1C]/10 border-[#FECACA] text-[#B91C1C]'
+                  : 'bg-white border-[#E5DFD7] text-[#57534E] hover:border-[#B91C1C] hover:text-[#B91C1C]'
+              }`}
+            >
+              <Flag className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">
+                {flaggedKeys?.has(`eatery:${eatery.id}`) ? 'Đã báo cáo' : 'Báo cáo'}
+              </span>
+            </button>
             <button
               type="button"
               onClick={() => onToggleBookmark(eatery)}
@@ -636,29 +733,33 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setReviewFilter('all')}
-                  className={`px-2.5 py-1 rounded-md font-medium cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-md font-medium cursor-pointer transition-colors ${
                     reviewFilter === 'all' ? 'bg-white text-[#1C1917] shadow-xs' : 'text-[#57534E]'
                   }`}
                 >
-                  Tất cả
+                  Tất cả ({reviews.length})
                 </button>
                 <button
                   type="button"
-                  onClick={() => setReviewFilter('verified')}
-                  className={`px-2.5 py-1 rounded-md font-medium cursor-pointer ${
-                    reviewFilter === 'verified' ? 'bg-white text-[#1C1917] shadow-xs' : 'text-[#57534E]'
+                  onClick={() => setReviewFilter('positive')}
+                  className={`px-2.5 py-1 rounded-md font-medium cursor-pointer transition-colors ${
+                    reviewFilter === 'positive'
+                      ? 'bg-white text-[#15803D] shadow-xs font-semibold'
+                      : 'text-[#57534E]'
                   }`}
                 >
-                  Xác thực .edu.vn
+                  Tích cực ({positiveCount})
                 </button>
                 <button
                   type="button"
-                  onClick={() => setReviewFilter('warning')}
-                  className={`px-2.5 py-1 rounded-md font-medium cursor-pointer ${
-                    reviewFilter === 'warning' ? 'bg-white text-[#1C1917] shadow-xs' : 'text-[#57534E]'
+                  onClick={() => setReviewFilter('negative')}
+                  className={`px-2.5 py-1 rounded-md font-medium cursor-pointer transition-colors ${
+                    reviewFilter === 'negative'
+                      ? 'bg-white text-[#B91C1C] shadow-xs font-semibold'
+                      : 'text-[#57534E]'
                   }`}
                 >
-                  Cảnh báo
+                  Tiêu cực ({negativeCount})
                 </button>
               </div>
             </div>
@@ -680,19 +781,13 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
                         : `Sinh viên ${userAffiliation}`}
                     </span>
                   )}
-                  {user && isStudentEduEmail(user.email) && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#15803D]">
-                      <ShieldCheck className="w-3.5 h-3.5" />
-                      Xác thực .edu.vn
-                    </span>
-                  )}
                 </div>
               </div>
 
               {!user ? (
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-1">
                   <p className="text-xs text-[#57534E]">
-                    Đăng nhập tài khoản Google (khuyến khích email trường @ftu.edu.vn, @dav.edu.vn...) để viết review chống seeding ảo.
+                    Đăng nhập bằng tài khoản Google để chia sẻ nhận xét, hình ảnh món ăn và giúp bạn học tham khảo.
                   </p>
                   <button
                     type="button"
@@ -1013,15 +1108,6 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
                             <span className="font-semibold text-[#1C1917]">{rev.authorName}</span>
                             <span aria-hidden="true" className="text-[#A8A095]">·</span>
                             <span className="text-[#57534E]">{rev.campus}</span>
-                            {rev.isStudentVerified && (
-                              <>
-                                <span aria-hidden="true" className="text-[#A8A095]">·</span>
-                                <span className="inline-flex items-center gap-0.5 text-[#15803D] font-medium">
-                                  <ShieldCheck className="w-3 h-3" />
-                                  Xác thực .edu.vn
-                                </span>
-                              </>
-                            )}
                             <span aria-hidden="true" className="text-[#A8A095]">·</span>
                             <span className="text-[#57534E]">{rev.createdAtText}</span>
                           </div>
@@ -1087,7 +1173,27 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
                       )}
 
                       {!rev.isSeed && (
-                        <div className="mt-2.5 flex items-center justify-end">
+                        <div className="mt-2.5 flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openFlagModal(
+                                'review',
+                                rev.id,
+                                `${rev.authorName}: "${rev.comment.slice(0, 70)}"`
+                              )
+                            }
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                              flaggedKeys?.has(`review:${rev.id}`)
+                                ? 'bg-[#B91C1C]/10 text-[#B91C1C]'
+                                : 'text-[#78716C] hover:text-[#B91C1C] hover:bg-[#FEF2F2]'
+                            }`}
+                          >
+                            <Flag className="w-3 h-3" />
+                            <span>
+                              {flaggedKeys?.has(`review:${rev.id}`) ? 'Đã gắn cờ' : 'Báo cáo'}
+                            </span>
+                          </button>
                           <button
                             type="button"
                             disabled={votingId === rev.id}
@@ -1111,6 +1217,106 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
           </div>
         </div>
       </div>
+
+      {flagTarget && (
+        <div
+          className="fixed inset-0 z-[60] bg-[#1C1917]/65 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="flag-modal-title"
+          onClick={() => setFlagTarget(null)}
+        >
+          <form
+            onSubmit={handleFlagSubmit}
+            onClick={(ev) => ev.stopPropagation()}
+            className="bg-white w-full max-w-md rounded-2xl border border-[#E5DFD7] p-5 space-y-3.5 shadow-xl"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3
+                  id="flag-modal-title"
+                  className="font-display text-base font-bold text-[#1C1917] flex items-center gap-1.5"
+                >
+                  <Flag className="w-4 h-4 text-[#B91C1C]" />
+                  <span>
+                    {flagTarget.targetType === 'eatery'
+                      ? 'Gắn cờ báo cáo quán ăn'
+                      : 'Gắn cờ báo cáo bình luận'}
+                  </span>
+                </h3>
+                <p className="text-xs text-[#57534E] mt-0.5 line-clamp-1">
+                  {flagTarget.targetTitle}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFlagTarget(null)}
+                aria-label="Đóng hộp thoại báo cáo"
+                className="p-1.5 rounded-lg text-[#57534E] hover:bg-[#EAE4DC] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {(flagTarget.targetType === 'eatery'
+                ? [
+                    'Thông tin quán sai / Quán đã đóng cửa',
+                    'Vị trí ghim hoặc địa chỉ không đúng',
+                    'Ảnh / thực đơn sai lệch hoặc spam',
+                  ]
+                : [
+                    'Bình luận spam hoặc quảng cáo',
+                    'Ngôn từ công kích / không phù hợp',
+                    'Thông tin sai sự thật',
+                  ]
+              ).map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setFlagReason(preset)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border cursor-pointer transition-colors ${
+                    flagReason === preset
+                      ? 'bg-[#B91C1C]/10 border-[#B91C1C] text-[#B91C1C]'
+                      : 'bg-[#FAF8F5] border-[#E5DFD7] text-[#57534E] hover:border-[#C8BFB4]'
+                  }`}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
+
+            <textarea
+              rows={2}
+              required
+              maxLength={300}
+              value={flagReason}
+              onChange={(ev) => setFlagReason(ev.target.value)}
+              placeholder="Mô tả ngắn gọn lý do để quản trị viên kiểm tra..."
+              className="w-full px-3 py-2 text-xs bg-[#FAF8F5] border border-[#E5DFD7] rounded-lg focus:outline-none focus:border-[#B91C1C]"
+            />
+
+            {flagError && <p className="text-xs text-[#B91C1C] font-medium">{flagError}</p>}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setFlagTarget(null)}
+                className="px-3.5 py-2 rounded-lg text-xs font-semibold text-[#57534E] hover:bg-[#F2EEE9] cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={flagSubmitting}
+                className="px-4 py-2 rounded-lg text-xs font-semibold bg-[#B91C1C] text-white hover:bg-[#991B1B] disabled:opacity-50 cursor-pointer"
+              >
+                {flagSubmitting ? 'Đang gửi...' : 'Gửi báo cáo cho Admin'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {previewImage && (
         <div
