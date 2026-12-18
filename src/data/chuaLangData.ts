@@ -252,14 +252,26 @@ export interface ReviewItem {
   isSeed?: boolean;
 }
 
+export type CrowdVoteLevel = 'Vắng khách' | 'Đông vừa' | 'Quá tải';
+
+export interface CrowdVoteCounts {
+  'Vắng khách': number;
+  'Đông vừa': number;
+  'Quá tải': number;
+}
+
 export interface CrowdCheckin {
   id: string;
   eateryId: string;
   authorUid: string;
   authorName: string;
   campus: UserAffiliation;
-  busyLevel: 'Vắng khách' | 'Đông vừa' | 'Quá tải';
+  busyLevel: CrowdVoteLevel;
   createdAtMs: number;
+  counts?: CrowdVoteCounts;
+  totalVotes?: number;
+  dominantPct?: number;
+  votesByUid?: Record<string, CrowdVoteLevel>;
 }
 
 export const LIVE_CHECKIN_TTL_MS = 45 * 60 * 1000;
@@ -276,6 +288,10 @@ export function getEffectiveEateryBusyness(
   minutesAgo?: number;
   remainingMinutes?: number;
   checkin?: CrowdCheckin;
+  counts?: CrowdVoteCounts;
+  totalVotes?: number;
+  dominantPct?: number;
+  votesByUid?: Record<string, CrowdVoteLevel>;
 } {
   if (
     selectedHour === deviceDefaultHour &&
@@ -286,12 +302,27 @@ export function getEffectiveEateryBusyness(
     const elapsedMs = Math.max(0, nowMs - liveCheckin.createdAtMs);
     const minutesAgo = Math.floor(elapsedMs / 60000);
     const remainingMinutes = Math.max(1, Math.ceil((LIVE_CHECKIN_TTL_MS - elapsedMs) / 60000));
+    const counts: CrowdVoteCounts = liveCheckin.counts ?? {
+      'Vắng khách': liveCheckin.busyLevel === 'Vắng khách' ? 1 : 0,
+      'Đông vừa': liveCheckin.busyLevel === 'Đông vừa' ? 1 : 0,
+      'Quá tải': liveCheckin.busyLevel === 'Quá tải' ? 1 : 0,
+    };
+    const totalVotes =
+      liveCheckin.totalVotes ??
+      counts['Vắng khách'] + counts['Đông vừa'] + counts['Quá tải'];
+    const dominantPct =
+      liveCheckin.dominantPct ??
+      (totalVotes > 0 ? Math.round((counts[liveCheckin.busyLevel] / totalVotes) * 100) : 100);
     return {
       level: liveCheckin.busyLevel,
       isLive: true,
       minutesAgo,
       remainingMinutes,
       checkin: liveCheckin,
+      counts,
+      totalVotes,
+      dominantPct,
+      votesByUid: liveCheckin.votesByUid,
     };
   }
   return {

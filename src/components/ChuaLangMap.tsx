@@ -324,7 +324,7 @@ export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
               {eff.isLive ? <Radio className="w-3.5 h-3.5" /> : <Users className="w-3.5 h-3.5" />}
               {eff.level}{' '}
               {eff.isLive
-                ? `· Trực tiếp (${eff.minutesAgo === 0 ? 'vừa xong' : `${eff.minutesAgo}p trước`})`
+                ? `· Trực tiếp (${eff.dominantPct ?? 100}% · ${eff.totalVotes ?? 1} người)`
                 : `lúc ${activePeriod.rangeLabel}`}
             </span>
           );

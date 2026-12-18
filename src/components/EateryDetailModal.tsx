@@ -28,7 +28,6 @@ import {
   Eatery,
   formatPriceVnd,
   formatWalkMinutesLabel,
-  getEateryBusynessAtHour,
   getEffectiveEateryBusyness,
   getGoogleMapsWalkingUrl,
   getPeriodForHour,
@@ -212,9 +211,9 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
     }
   };
 
-  const effectiveBusy = getEffectiveEateryBusyness(
+  const liveNowBusy = getEffectiveEateryBusyness(
     eatery,
-    selectedHour,
+    deviceDefaultHour,
     deviceDefaultHour,
     liveCheckin,
     nowMs
@@ -509,79 +508,168 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
             </div>
           )}
 
-          {/* Live 45-Minute Student Crowd Check-in */}
-          <div className="p-3.5 rounded-xl bg-[#FAF8F5] border border-[#E5DFD7] flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-bold ${
-                    effectiveBusy.level === 'Vắng khách'
-                      ? 'bg-[#15803D]/12 text-[#15803D]'
-                      : effectiveBusy.level === 'Đông vừa'
-                      ? 'bg-[#B45309]/12 text-[#B45309]'
-                      : effectiveBusy.level === 'Quá tải'
-                      ? 'bg-[#B91C1C]/12 text-[#B91C1C]'
-                      : 'bg-[#EAE4DC] text-[#57534E]'
-                  }`}
-                >
-                  <Radio className="w-3.5 h-3.5" />
-                  <span>{effectiveBusy.level}</span>
-                </span>
-                {effectiveBusy.isLive ? (
-                  <span className="text-[11px] font-semibold text-[#15803D]">
-                    Trực tiếp · {effectiveBusy.minutesAgo === 0 ? 'vừa xong' : `${effectiveBusy.minutesAgo} phút trước`} (còn {effectiveBusy.remainingMinutes}p)
-                  </span>
-                ) : (
-                  <span className="text-[11px] text-[#57534E]">
-                    Theo lịch khung giờ {getPeriodForHour(selectedHour).rangeLabel}
-                  </span>
+          {/* Live 45-Minute Student Crowd Check-in & Distribution */}
+          {(() => {
+            const totalVotes = liveNowBusy.totalVotes ?? 0;
+            const counts = liveNowBusy.counts ?? {
+              'Vắng khách': 0,
+              'Đông vừa': 0,
+              'Quá tải': 0,
+            };
+            const quietCount = counts['Vắng khách'];
+            const modCount = counts['Đông vừa'];
+            const busyCount = counts['Quá tải'];
+            const quietPct = totalVotes > 0 ? Math.round((quietCount / totalVotes) * 100) : 0;
+            const modPct = totalVotes > 0 ? Math.round((modCount / totalVotes) * 100) : 0;
+            const busyPct = totalVotes > 0 ? Math.round((busyCount / totalVotes) * 100) : 0;
+            const myVote = user ? liveNowBusy.votesByUid?.[user.uid] : undefined;
+
+            return (
+              <div className="p-3.5 sm:p-4 rounded-xl bg-[#FAF8F5] border border-[#E5DFD7] space-y-3">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-xs font-bold ${
+                          liveNowBusy.level === 'Vắng khách'
+                            ? 'bg-[#15803D]/12 text-[#15803D]'
+                            : liveNowBusy.level === 'Đông vừa'
+                            ? 'bg-[#B45309]/12 text-[#B45309]'
+                            : liveNowBusy.level === 'Quá tải'
+                            ? 'bg-[#B91C1C]/12 text-[#B91C1C]'
+                            : 'bg-[#EAE4DC] text-[#57534E]'
+                        }`}
+                      >
+                        <Radio className="w-3.5 h-3.5" />
+                        <span>{liveNowBusy.level}</span>
+                      </span>
+                      {liveNowBusy.isLive ? (
+                        <span className="text-[11px] font-semibold text-[#15803D]">
+                          Trực tiếp · {liveNowBusy.minutesAgo === 0 ? 'vừa xong' : `${liveNowBusy.minutesAgo} phút trước`} (còn {liveNowBusy.remainingMinutes}p)
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-[#57534E]">
+                          Theo lịch khung giờ {getPeriodForHour(deviceDefaultHour).rangeLabel}
+                        </span>
+                      )}
+                    </div>
+                    {liveNowBusy.isLive && totalVotes > 0 ? (
+                      <p className="text-[11px] text-[#57534E] mt-1">
+                        Phần lớn:{' '}
+                        <span className="font-semibold text-[#1C1917]">
+                          {liveNowBusy.level} ({liveNowBusy.dominantPct ?? 100}%)
+                        </span>{' '}
+                        · Bình chọn bởi{' '}
+                        <span className="font-semibold text-[#1C1917]">{totalVotes} người</span>{' '}
+                        trong 45 phút gần nhất.
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-[#57534E] mt-1">
+                        Chưa có người bình chọn trong 45 phút gần nhất. Chọn mức độ đông hiện tại để cập nhật cho mọi người.
+                      </p>
+                    )}
+                    {checkinFeedback && (
+                      <p
+                        className={`text-[11px] font-medium mt-1 ${
+                          checkinFeedback.type === 'ok' ? 'text-[#15803D]' : 'text-[#B91C1C]'
+                        }`}
+                      >
+                        {checkinFeedback.msg}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                    {(['Vắng khách', 'Đông vừa', 'Quá tải'] as const).map((lvl) => {
+                      const isMyVote = Boolean(myVote && myVote === lvl);
+                      return (
+                        <button
+                          key={lvl}
+                          type="button"
+                          disabled={checkinSubmitting !== null}
+                          onClick={() => handleCrowdCheckin(lvl)}
+                          className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer disabled:opacity-50 ${
+                            isMyVote
+                              ? lvl === 'Vắng khách'
+                                ? 'bg-[#15803D] text-white border-[#15803D]'
+                                : lvl === 'Đông vừa'
+                                ? 'bg-[#B45309] text-white border-[#B45309]'
+                                : 'bg-[#B91C1C] text-white border-[#B91C1C]'
+                              : 'bg-white border-[#D6CFC4] text-[#1C1917] hover:border-[#EE3E2B]'
+                          }`}
+                        >
+                          {checkinSubmitting === lvl ? 'Đang gửi...' : lvl}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {liveNowBusy.isLive && totalVotes > 0 && (
+                  <div className="pt-2.5 border-t border-[#E5DFD7]/80 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="font-semibold text-[#1C1917]">
+                        Phân bố bình chọn ({totalVotes} người)
+                      </span>
+                      <span className="text-[#57534E]">
+                        Phần lớn:{' '}
+                        <strong className="text-[#1C1917]">
+                          {liveNowBusy.level} ({liveNowBusy.dominantPct ?? 100}%)
+                        </strong>
+                      </span>
+                    </div>
+                    <div
+                      className="h-2.5 w-full rounded-full overflow-hidden bg-[#EAE4DC] flex"
+                      role="img"
+                      aria-label={`Phân bố bình chọn: Vắng khách ${quietPct}%, Đông vừa ${modPct}%, Quá tải ${busyPct}%`}
+                    >
+                      {quietCount > 0 && (
+                        <div
+                          style={{ width: `${(quietCount / totalVotes) * 100}%` }}
+                          className="h-full bg-[#15803D] transition-all duration-300"
+                          title={`Vắng khách: ${quietPct}% (${quietCount} người)`}
+                        />
+                      )}
+                      {modCount > 0 && (
+                        <div
+                          style={{ width: `${(modCount / totalVotes) * 100}%` }}
+                          className="h-full bg-[#D97706] transition-all duration-300"
+                          title={`Đông vừa: ${modPct}% (${modCount} người)`}
+                        />
+                      )}
+                      {busyCount > 0 && (
+                        <div
+                          style={{ width: `${(busyCount / totalVotes) * 100}%` }}
+                          className="h-full bg-[#EE3E2B] transition-all duration-300"
+                          title={`Quá tải: ${busyPct}% (${busyCount} người)`}
+                        />
+                      )}
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 text-[11px] tabular-nums">
+                      <div className="flex items-center gap-1.5 text-[#57534E]">
+                        <span className="w-2 h-2 rounded-full bg-[#15803D] shrink-0" />
+                        <span>
+                          Vắng: <strong className="text-[#1C1917]">{quietPct}%</strong> ({quietCount})
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-center gap-1.5 text-[#57534E]">
+                        <span className="w-2 h-2 rounded-full bg-[#D97706] shrink-0" />
+                        <span>
+                          Vừa: <strong className="text-[#1C1917]">{modPct}%</strong> ({modCount})
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-end gap-1.5 text-[#57534E]">
+                        <span className="w-2 h-2 rounded-full bg-[#EE3E2B] shrink-0" />
+                        <span>
+                          Quá tải: <strong className="text-[#1C1917]">{busyPct}%</strong> ({busyCount})
+                        </span>
+                      </div>
+                    </div>
+                  </div>
                 )}
               </div>
-              {effectiveBusy.isLive && effectiveBusy.checkin ? (
-                <p className="text-[11px] text-[#57534E] mt-1">
-                  Báo cáo bởi <span className="font-semibold text-[#1C1917]">{effectiveBusy.checkin.authorName}</span> ({effectiveBusy.checkin.campus}) · Tự động hết hạn sau 45 phút.
-                </p>
-              ) : (
-                <p className="text-[11px] text-[#57534E] mt-1">
-                  Bạn đang ở quán? Chấm nhanh tình trạng hiện tại trong 45 phút tới giúp bạn học cùng trường.
-                </p>
-              )}
-              {checkinFeedback && (
-                <p
-                  className={`text-[11px] font-medium mt-1 ${
-                    checkinFeedback.type === 'ok' ? 'text-[#15803D]' : 'text-[#B91C1C]'
-                  }`}
-                >
-                  {checkinFeedback.msg}
-                </p>
-              )}
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
-              {(['Vắng khách', 'Đông vừa', 'Quá tải'] as const).map((lvl) => {
-                const isActive = effectiveBusy.isLive && effectiveBusy.level === lvl;
-                return (
-                  <button
-                    key={lvl}
-                    type="button"
-                    disabled={checkinSubmitting !== null}
-                    onClick={() => handleCrowdCheckin(lvl)}
-                    className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer disabled:opacity-50 ${
-                      isActive
-                        ? lvl === 'Vắng khách'
-                          ? 'bg-[#15803D] text-white border-[#15803D]'
-                          : lvl === 'Đông vừa'
-                          ? 'bg-[#B45309] text-white border-[#B45309]'
-                          : 'bg-[#B91C1C] text-white border-[#B91C1C]'
-                        : 'bg-white border-[#D6CFC4] text-[#1C1917] hover:border-[#EE3E2B]'
-                    }`}
-                  >
-                    {checkinSubmitting === lvl ? 'Đang gửi...' : lvl}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+            );
+          })()}
 
           {eatery.foodImages && eatery.foodImages.length > 0 && (
             <div>
@@ -685,7 +773,14 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
               </h3>
               <div className="border border-[#E5DFD7] rounded-xl divide-y divide-[#F2EEE9] max-h-60 overflow-y-auto">
                 {HOUR_PERIODS.map((period) => {
-                  const status = getEateryBusynessAtHour(eatery, period.hour);
+                  const periodEff = getEffectiveEateryBusyness(
+                    eatery,
+                    period.hour,
+                    deviceDefaultHour,
+                    liveCheckin,
+                    nowMs
+                  );
+                  const status = periodEff.level;
                   const isActiveHour = period.hour === selectedHour;
                   const statusColor =
                     status === 'Vắng khách'
@@ -710,8 +805,13 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
                           {period.contextLabel}
                         </span>
                       </div>
-                      <span className={`text-xs font-semibold shrink-0 ${statusColor}`}>
-                        {status}
+                      <span className={`text-xs font-semibold shrink-0 flex items-center gap-1.5 ${statusColor}`}>
+                        {periodEff.isLive && (
+                          <span className="text-[10px] font-mono px-1.5 py-px rounded bg-[#15803D]/10 text-[#15803D]">
+                            Live · {periodEff.totalVotes ?? 1} người
+                          </span>
+                        )}
+                        <span>{status}</span>
                       </span>
                     </div>
                   );

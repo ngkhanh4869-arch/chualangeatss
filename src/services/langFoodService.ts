@@ -364,16 +364,25 @@ export function subscribeCrowdCheckins(
   onError?: (err: unknown) => void
 ): () => void {
   const path = 'crowdCheckins';
-  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(120));
+  const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(250));
   return onSnapshot(
     q,
     (snapshot) => {
       const now = Date.now();
-      const map: Record<string, CrowdCheckin> = {};
+      interface RawVote {
+        id: string;
+        eateryId: string;
+        authorUid: string;
+        campus: UserAffiliation;
+        busyLevel: 'Vắng khách' | 'Đông vừa' | 'Quá tải';
+        createdAtMs: number;
+      }
+
+      const rawVotes: RawVote[] = [];
       snapshot.docs.forEach((d) => {
         const data = d.data();
         const eateryId = String(data.eateryId || '');
-        if (!eateryId || map[eateryId]) return;
+        if (!eateryId) return;
         const createdAtMs = getCreatedAtMs(data.createdAt) || now;
         if (now - createdAtMs > LIVE_CHECKIN_TTL_MS) return;
         const rawBusy = String(data.busyLevel || '');
@@ -383,16 +392,75 @@ export function subscribeCrowdCheckins(
           rawCampus === 'DAV' || rawCampus === 'VYA' || rawCampus === 'Khách tự do'
             ? rawCampus
             : 'FTU';
-        map[eateryId] = {
+        rawVotes.push({
           id: d.id,
           eateryId,
           authorUid: String(data.authorUid || ''),
-          authorName: String(data.authorName || 'Sinh viên'),
           campus,
           busyLevel: rawBusy,
           createdAtMs,
+        });
+      });
+
+      // Ensure newest votes (including local optimistic pending writes) appear first
+      rawVotes.sort((a, b) => b.createdAtMs - a.createdAtMs);
+
+      const votesByEatery: Record<string, RawVote[]> = {};
+      const seenVoterPerEatery = new Set<string>();
+
+      rawVotes.forEach((vote) => {
+        const voterKey = `${vote.eateryId}::${vote.authorUid || `anon_${vote.id}`}`;
+        if (seenVoterPerEatery.has(voterKey)) return;
+        seenVoterPerEatery.add(voterKey);
+        if (!votesByEatery[vote.eateryId]) {
+          votesByEatery[vote.eateryId] = [];
+        }
+        votesByEatery[vote.eateryId].push(vote);
+      });
+
+      const map: Record<string, CrowdCheckin> = {};
+      Object.entries(votesByEatery).forEach(([eateryId, votes]) => {
+        const latest = votes[0];
+        if (!latest) return;
+        const counts = {
+          'Vắng khách': 0,
+          'Đông vừa': 0,
+          'Quá tải': 0,
+        };
+        const votesByUid: Record<string, 'Vắng khách' | 'Đông vừa' | 'Quá tải'> = {};
+
+        votes.forEach((v) => {
+          counts[v.busyLevel] += 1;
+          if (v.authorUid) {
+            votesByUid[v.authorUid] = v.busyLevel;
+          }
+        });
+
+        let dominantLevel = latest.busyLevel;
+        (['Vắng khách', 'Đông vừa', 'Quá tải'] as const).forEach((lvl) => {
+          if (counts[lvl] > counts[dominantLevel]) {
+            dominantLevel = lvl;
+          }
+        });
+
+        const totalVotes = votes.length;
+        const dominantPct = Math.round((counts[dominantLevel] / totalVotes) * 100);
+
+        map[eateryId] = {
+          id: latest.id,
+          eateryId,
+          authorUid: latest.authorUid,
+          authorName: '',
+          campus: latest.campus,
+          busyLevel: dominantLevel,
+          createdAtMs: latest.createdAtMs,
+          counts,
+          totalVotes,
+          dominantPct,
+          votesByUid,
         };
       });
+
       onData(map);
     },
     (error) => {

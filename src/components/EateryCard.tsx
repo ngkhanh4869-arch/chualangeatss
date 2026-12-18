@@ -165,10 +165,10 @@ export const EateryCard: React.FC<EateryCardProps> = ({
               {busyStatus}
               {effectiveBusy.isLive && (
                 <span
-                  title={`Cập nhật trực tiếp ${effectiveBusy.minutesAgo === 0 ? 'vừa xong' : `${effectiveBusy.minutesAgo} phút trước`}`}
+                  title={`Phần lớn ${effectiveBusy.level} (${effectiveBusy.dominantPct ?? 100}%) · ${effectiveBusy.totalVotes ?? 1} người bình chọn`}
                   className="font-mono text-[10px] px-1 py-px rounded bg-[#15803D]/10 text-[#15803D]"
                 >
-                  Live
+                  Live · {effectiveBusy.totalVotes ?? 1} người
                 </span>
               )}
             </span>
