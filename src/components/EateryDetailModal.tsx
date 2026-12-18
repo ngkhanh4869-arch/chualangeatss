@@ -202,7 +202,7 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
       });
       setFlagTarget(null);
       setFlagReason('');
-      onNotify?.('Đã gắn cờ báo cáo gửi tới quản trị viên kiểm tra.');
+      onNotify?.('Đã gắn cờ báo cáo gửi tới Admin kiểm tra.');
     } catch (err) {
       setFlagError(
         err instanceof Error ? err.message : 'Không thể gửi báo cáo lúc này. Vui lòng thử lại.'
@@ -1292,7 +1292,7 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
               maxLength={300}
               value={flagReason}
               onChange={(ev) => setFlagReason(ev.target.value)}
-              placeholder="Mô tả ngắn gọn lý do để quản trị viên kiểm tra..."
+              placeholder="Mô tả ngắn gọn lý do để Admin kiểm tra..."
               className="w-full px-3 py-2 text-xs bg-[#FAF8F5] border border-[#E5DFD7] rounded-lg focus:outline-none focus:border-[#B91C1C]"
             />
 

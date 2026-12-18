@@ -33,6 +33,7 @@ import {
 interface ContributeModalProps {
   user: User | null;
   editingEatery?: Eatery | null;
+  isAdmin?: boolean;
   onClose: () => void;
   onSignIn: () => void;
   onEateryCreated: (eateryId: string) => void;
@@ -42,6 +43,7 @@ interface ContributeModalProps {
 export const ContributeModal: React.FC<ContributeModalProps> = ({
   user,
   editingEatery = null,
+  isAdmin = false,
   onClose,
   onSignIn,
   onEateryCreated,
@@ -293,11 +295,11 @@ export const ContributeModal: React.FC<ContributeModalProps> = ({
       };
 
       if (editingEatery) {
-        await updateMyEatery(editingEatery.id, payload);
+        await updateMyEatery(editingEatery.id, payload, isAdmin);
         setEateryMsg({ type: 'ok', text: 'Đã cập nhật thông tin quán!' });
         onEateryUpdated?.(editingEatery.id);
       } else {
-        const id = await submitNewEatery(payload);
+        const id = await submitNewEatery(payload, isAdmin);
         setEateryMsg({ type: 'ok', text: 'Đã đăng tải quán mới lên bản đồ Chùa Láng!' });
         setName('');
         setAddress('');

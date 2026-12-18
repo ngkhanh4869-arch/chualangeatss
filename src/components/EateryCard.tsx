@@ -204,11 +204,12 @@ export const EateryCard: React.FC<EateryCardProps> = ({
             href={getGoogleMapsWalkingUrl(activeCampus, eatery)}
             target="_blank"
             rel="noopener noreferrer"
+            title="Chỉ đường tới quán"
             onClick={() => onSelect(eatery)}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#EE3E2B] bg-[#EE3E2B]/8 hover:bg-[#EE3E2B] hover:text-white rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
             <Navigation className="w-3 h-3" />
-            <span>Google Maps</span>
+            <span>Đi tới quán</span>
             <ExternalLink className="w-3 h-3 opacity-75" />
           </a>
         </div>

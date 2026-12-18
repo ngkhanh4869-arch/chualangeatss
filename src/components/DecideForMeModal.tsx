@@ -260,7 +260,7 @@ export const DecideForMeModal: React.FC<DecideForMeModalProps> = ({
                   className="flex-1 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-[#EE3E2B] text-white text-xs font-semibold rounded-lg hover:bg-[#D63322] transition-colors whitespace-nowrap"
                 >
                   <Navigation className="w-3.5 h-3.5" />
-                  <span>Đi bộ Google Maps</span>
+                  <span>Đi tới quán</span>
                   <ExternalLink className="w-3 h-3" />
                 </a>
                 <button

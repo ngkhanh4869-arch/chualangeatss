@@ -25,9 +25,10 @@ import {
   Eatery,
   formatPriceVnd,
   formatWalkMinutesLabel,
-  isAdminEmail,
+  isMainAdminEmail,
   ReviewItem,
   UserAffiliation,
+  UserRole,
 } from '../data/chuaLangData';
 import {
   deleteMyEatery,
@@ -39,6 +40,7 @@ import {
 interface UserProfileModalProps {
   user: User;
   userAffiliation: UserAffiliation | null;
+  userRole?: UserRole;
   eateries: Eatery[];
   activeCampus: CampusId;
   onClose: () => void;
@@ -56,6 +58,7 @@ type ProfileTab = 'reviews' | 'eateries';
 export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   user,
   userAffiliation,
+  userRole = 'user',
   eateries,
   activeCampus,
   onClose,
@@ -109,7 +112,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     return map;
   }, [eateries, myEateries]);
 
-  const isAdmin = isAdminEmail(user.email);
+  const isMainAdmin = isMainAdminEmail(user.email) || userRole === 'main_admin';
+  const isAdmin = isMainAdmin || userRole === 'admin';
   const affiliationLabel =
     userAffiliation === 'Khách tự do'
       ? 'Khách tự do'
@@ -189,7 +193,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                 {isAdmin && (
                   <span className="inline-flex items-center gap-1 text-[#2D6A3E] font-semibold">
                     <ShieldCheck className="w-3.5 h-3.5" />
-                    Quản trị viên
+                    {isMainAdmin ? 'Main Admin' : 'Admin'}
                   </span>
                 )}
                 {user.email && (
@@ -209,7 +213,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                     className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-[#1C1917] text-white rounded-md hover:bg-[#332E2A] transition-colors cursor-pointer"
                   >
                     <ShieldCheck className="w-3 h-3 text-[#FBBF24]" />
-                    Bảng quản trị
+                    Trang Admin
                   </button>
                 )}
                 <button

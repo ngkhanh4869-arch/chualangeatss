@@ -110,7 +110,7 @@ export const BookmarksModal: React.FC<BookmarksModalProps> = ({
                     href={getGoogleMapsWalkingUrl(activeCampus, eatery)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    title="Chỉ đường Google Maps"
+                    title="Chỉ đường tới quán"
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#EE3E2B] text-white text-xs font-semibold rounded-lg hover:bg-[#D63322]"
                   >
                     <Navigation className="w-3.5 h-3.5" />

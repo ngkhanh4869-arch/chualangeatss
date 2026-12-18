@@ -384,8 +384,8 @@
         },
         "role": {
           "type": "string",
-          "enum": ["user", "admin"],
-          "description": "Vai trò hệ thống"
+          "enum": ["user", "admin", "main_admin"],
+          "description": "Vai trò hệ thống (user, admin, main_admin)"
         },
         "accountStatus": {
           "type": "string",

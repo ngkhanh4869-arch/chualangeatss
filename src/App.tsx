@@ -18,21 +18,22 @@ import {
   formatDeviceClock,
   getDefaultPeriodHour,
   getEffectiveEateryBusyness,
-  isAdminEmail,
+  isMainAdminEmail,
   ManagedUserProfile,
   ReviewItem,
   SEED_EATERIES,
   SEED_REVIEWS,
   UserAffiliation,
+  UserRole,
 } from './data/chuaLangData';
 import {
-  fetchUserProfileState,
   saveUserAffiliation,
   subscribeAdminFlags,
   subscribeAdminUsers,
   subscribeCommunityEateries,
   subscribeCrowdCheckins,
   subscribeMyFlags,
+  subscribeMyUserProfileState,
   subscribeReviews,
   subscribeUserBookmarks,
   subscribeUserVotes,
@@ -49,7 +50,7 @@ import { BookmarksModal } from './components/BookmarksModal';
 import { ContributeModal } from './components/ContributeModal';
 import { SchoolOnboardingModal } from './components/SchoolOnboardingModal';
 import { UserProfileModal } from './components/UserProfileModal';
-import { AdminModerationModal } from './components/AdminModerationModal';
+import { AdminPage } from './components/AdminPage';
 
 type SortOption = 'nearest' | 'cheapest' | 'hygiene';
 
@@ -66,6 +67,7 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [userAffiliation, setUserAffiliation] = useState<UserAffiliation | null>(null);
+  const [userRole, setUserRole] = useState<UserRole>('user');
   const [accountStatus, setAccountStatus] = useState<AccountStatus>('active');
   const [profileChecked, setProfileChecked] = useState<boolean>(false);
   const [savingAffiliation, setSavingAffiliation] = useState<boolean>(false);
@@ -81,7 +83,8 @@ export default function App() {
   const [adminFlags, setAdminFlags] = useState<FlagReport[]>([]);
   const [adminUsers, setAdminUsers] = useState<ManagedUserProfile[]>([]);
 
-  const isAdmin = Boolean(user && isAdminEmail(user.email));
+  const isMainAdmin = Boolean(user && isMainAdminEmail(user.email));
+  const isAdmin = isMainAdmin || (userRole === 'admin' && accountStatus === 'active');
 
   // Explorer filters & selection
   const [activeCampus, setActiveCampus] = useState<CampusId>('FTU');
@@ -115,7 +118,7 @@ export default function App() {
   const [detailEateryId, setDetailEateryId] = useState<string | null>(null);
   const [editingEatery, setEditingEatery] = useState<Eatery | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState<boolean>(false);
-  const [adminModalOpen, setAdminModalOpen] = useState<boolean>(false);
+  const [adminPageOpen, setAdminPageOpen] = useState<boolean>(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
@@ -155,45 +158,51 @@ export default function App() {
     };
   }, []);
 
-  // User-scoped profile affiliation, bookmarks, votes & flags
+  // User-scoped profile affiliation, role, status, bookmarks, votes & flags
   useEffect(() => {
     if (!authReady || !user?.uid) {
       setBookmarks([]);
       setVotedReviewIds(new Set());
       setMyFlaggedKeys(new Set());
       setUserAffiliation(null);
+      setUserRole('user');
       setAccountStatus('active');
       setProfileChecked(false);
       setForceOnboardingOpen(false);
       setProfileModalOpen(false);
-      setAdminModalOpen(false);
+      setAdminPageOpen(false);
       return;
     }
 
-    let cancelled = false;
     setProfileChecked(false);
-    fetchUserProfileState(user.uid)
-      .then((profile) => {
-        if (cancelled) return;
+    let initializedCampus = false;
+    const unsubProfile = subscribeMyUserProfileState(
+      user.uid,
+      (profile) => {
         if (profile) {
           setUserAffiliation(profile.affiliation);
+          setUserRole(profile.role);
           setAccountStatus(profile.accountStatus);
           if (
-            profile.affiliation === 'FTU' ||
-            profile.affiliation === 'DAV' ||
-            profile.affiliation === 'VYA'
+            !initializedCampus &&
+            (profile.affiliation === 'FTU' ||
+              profile.affiliation === 'DAV' ||
+              profile.affiliation === 'VYA')
           ) {
             setActiveCampus(profile.affiliation);
+            initializedCampus = true;
           }
         } else {
           setUserAffiliation(null);
+          setUserRole(isMainAdminEmail(user.email) ? 'main_admin' : 'user');
           setAccountStatus('active');
         }
         setProfileChecked(true);
-      })
-      .catch(() => {
-        if (!cancelled) setProfileChecked(true);
-      });
+      },
+      () => {
+        setProfileChecked(true);
+      }
+    );
 
     syncExistingUserIdentity();
 
@@ -201,12 +210,12 @@ export default function App() {
     const unsubVotes = subscribeUserVotes(user.uid, (ids) => setVotedReviewIds(ids));
     const unsubMyFlags = subscribeMyFlags(user.uid, (keys) => setMyFlaggedKeys(keys));
     return () => {
-      cancelled = true;
+      unsubProfile();
       unsubBookmarks();
       unsubVotes();
       unsubMyFlags();
     };
-  }, [authReady, user?.uid]);
+  }, [authReady, user?.uid, user?.email]);
 
   // Admin-scoped moderation feeds (flags & user accounts)
   useEffect(() => {
@@ -395,8 +404,17 @@ export default function App() {
     try {
       await signInWithPopup(auth, googleProvider);
       showToast('Đăng nhập thành công!');
-    } catch {
-      showToast('Không thể hoàn tất đăng nhập Google. Vui lòng thử lại.');
+    } catch (error: unknown) {
+      const code = (error as { code?: string })?.code;
+      if (code === 'auth/unauthorized-domain') {
+        showToast(
+          `Tên miền ${window.location.hostname} chưa được thêm vào Authorized domains trong Firebase Authentication.`
+        );
+      } else if (code === 'auth/popup-blocked') {
+        showToast('Trình duyệt đang chặn cửa sổ đăng nhập Google. Vui lòng cho phép pop-up.');
+      } else {
+        showToast('Không thể hoàn tất đăng nhập Google. Vui lòng thử lại.');
+      }
     }
   };
 
@@ -426,6 +444,68 @@ export default function App() {
     [allReviews, detailEatery]
   );
 
+  if (user && isAdmin && adminPageOpen) {
+    return (
+      <>
+        <AdminPage
+          user={user}
+          isMainAdmin={isMainAdmin}
+          eateries={allEateries}
+          reviews={allReviews}
+          flags={adminFlags}
+          users={adminUsers}
+          activeCampus={activeCampus}
+          onBack={() => setAdminPageOpen(false)}
+          onSignOut={handleSignOut}
+          onOpenEatery={(eatery) => {
+            setAdminPageOpen(false);
+            setSelectedMapEateryId(eatery.id);
+            setDetailEateryId(eatery.id);
+          }}
+          onEditEatery={(eatery) => {
+            setEditingEatery(eatery);
+            setActiveSection('contribute');
+          }}
+          onNotify={showToast}
+        />
+
+        {toastMsg && (
+          <div
+            role="status"
+            className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[#1C1917] text-white text-xs font-medium shadow-lg"
+          >
+            {toastMsg}
+          </div>
+        )}
+
+        {activeSection === 'contribute' && (
+          <ContributeModal
+            user={user}
+            editingEatery={editingEatery}
+            isAdmin={isAdmin}
+            onClose={() => {
+              setEditingEatery(null);
+              setActiveSection('explore');
+            }}
+            onSignIn={handleSignIn}
+            onEateryCreated={(id) => {
+              setEditingEatery(null);
+              setSelectedMapEateryId(id);
+              setActiveSection('explore');
+              showToast('Đã đăng tải và xác minh quán mới lên bản đồ Chùa Láng!');
+            }}
+            onEateryUpdated={(id) => {
+              setEditingEatery(null);
+              setSelectedMapEateryId(id);
+              setActiveSection('explore');
+              showToast('Đã cập nhật thông tin & vị trí ghim quán!');
+            }}
+          />
+        )}
+      </>
+    );
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF8F5] text-[#1C1917]">
       <Navbar
@@ -440,7 +520,7 @@ export default function App() {
         authLoading={!authReady}
         isAdmin={isAdmin}
         adminAlertCount={adminAlertCount}
-        onOpenAdmin={() => setAdminModalOpen(true)}
+        onOpenAdmin={() => setAdminPageOpen(true)}
         onOpenProfile={() => setProfileModalOpen(true)}
         onSignIn={handleSignIn}
         onSignOut={handleSignOut}
@@ -452,8 +532,8 @@ export default function App() {
             <AlertTriangle className="w-4 h-4 shrink-0 text-[#B91C1C]" />
             <span>
               {accountStatus === 'banned'
-                ? 'Tài khoản của bạn đang bị khóa bởi Quản trị viên nên không thể đăng bài, bình chọn hoặc gắn cờ.'
-                : 'Tài khoản của bạn đang bị hạn chế đăng quán, viết bình luận và check-in đông đúc bởi Quản trị viên.'}
+                ? 'Tài khoản của bạn đang bị khóa bởi Admin nên không thể đăng bài, bình chọn hoặc gắn cờ.'
+                : 'Tài khoản của bạn đang bị hạn chế đăng quán, viết bình luận và check-in đông đúc bởi Admin.'}
             </span>
           </div>
         </div>
@@ -816,6 +896,7 @@ export default function App() {
         <ContributeModal
           user={user}
           editingEatery={editingEatery}
+          isAdmin={isAdmin}
           onClose={() => {
             setEditingEatery(null);
             setActiveSection('explore');
@@ -828,7 +909,7 @@ export default function App() {
             showToast(
               isAdmin
                 ? 'Đã đăng tải và xác minh quán mới lên bản đồ Chùa Láng!'
-                : 'Đã gửi quán mới! Quán đang chờ Quản trị viên xác minh.'
+                : 'Đã gửi quán mới! Quán đang chờ Admin xác minh.'
             );
           }}
           onEateryUpdated={(id) => {
@@ -838,7 +919,7 @@ export default function App() {
             showToast(
               isAdmin
                 ? 'Đã cập nhật thông tin & vị trí ghim quán!'
-                : 'Đã cập nhật quán và gửi lại cho Quản trị viên xác minh.'
+                : 'Đã cập nhật quán và gửi lại cho Admin xác minh.'
             );
           }}
         />
@@ -848,6 +929,7 @@ export default function App() {
         <UserProfileModal
           user={user}
           userAffiliation={userAffiliation}
+          userRole={isMainAdmin ? 'main_admin' : userRole}
           eateries={allEateries}
           activeCampus={activeCampus}
           onClose={() => setProfileModalOpen(false)}
@@ -864,31 +946,9 @@ export default function App() {
             setEditingEatery(null);
             setActiveSection('contribute');
           }}
-          onOpenAdmin={isAdmin ? () => setAdminModalOpen(true) : undefined}
+          onOpenAdmin={isAdmin ? () => setAdminPageOpen(true) : undefined}
           onChangeSchool={() => setForceOnboardingOpen(true)}
           onSignOut={handleSignOut}
-          onNotify={showToast}
-        />
-      )}
-
-      {user && isAdmin && adminModalOpen && (
-        <AdminModerationModal
-          user={user}
-          eateries={allEateries}
-          reviews={allReviews}
-          flags={adminFlags}
-          users={adminUsers}
-          activeCampus={activeCampus}
-          onClose={() => setAdminModalOpen(false)}
-          onOpenEatery={(eatery) => {
-            setSelectedMapEateryId(eatery.id);
-            setDetailEateryId(eatery.id);
-          }}
-          onEditEatery={(eatery) => {
-            setAdminModalOpen(false);
-            setEditingEatery(eatery);
-            setActiveSection('contribute');
-          }}
           onNotify={showToast}
         />
       )}

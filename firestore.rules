@@ -32,8 +32,18 @@ service cloud.firestore {
       return isVerifiedSignedIn() && request.auth.uid == userId;
     }
 
-    function isAdmin() {
+    function isMainAdmin() {
       return isVerifiedSignedIn() && request.auth.token.email == 'ngkhanh4869@gmail.com';
+    }
+
+    function isAdmin() {
+      return isMainAdmin()
+        || (
+          isVerifiedSignedIn()
+          && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'user') == 'admin'
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('accountStatus', 'active') == 'active'
+        );
     }
 
     function userIsActive() {
@@ -183,7 +193,7 @@ service cloud.firestore {
         && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 80))
         && (!('email' in data) || (data.email is string && data.email.size() <= 254))
         && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
-        && (!('role' in data) || (data.role is string && data.role in ['user', 'admin']))
+        && (!('role' in data) || (data.role is string && data.role in ['user', 'admin', 'main_admin']))
         && (!('accountStatus' in data) || (data.accountStatus is string && data.accountStatus in ['active', 'muted', 'banned']))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -242,7 +252,7 @@ service cloud.firestore {
         && incoming().authorUid == existing().authorUid
         && incoming().createdAt == existing().createdAt
         && (
-          // Tier 1: Admin can verify, reject, or update eatery moderation fields
+          // Tier 1: Admin (Main Admin or delegated Admin) can verify, reject, or update eatery moderation fields
           (
             isAdmin()
             && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -391,7 +401,7 @@ service cloud.firestore {
         && isValidUserProfile(incoming())
         && incoming().uid == request.auth.uid
         && (!('accountStatus' in incoming()) || incoming().accountStatus == 'active')
-        && (!('role' in incoming()) || incoming().role == 'user' || isAdmin())
+        && (!('role' in incoming()) || incoming().role == 'user' || (isMainAdmin() && incoming().role == 'main_admin'))
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(userId)
@@ -400,17 +410,50 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
+          // Tier 1: Main Admin can grant/revoke admin roles, change affiliation, and manage accountStatus
+          (
+            isMainAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'affiliation', 'role', 'accountStatus', 'updatedAt'
+            ])
+            && (
+              (
+                userId == request.auth.uid
+                && incoming().get('role', 'main_admin') == 'main_admin'
+                && incoming().get('accountStatus', 'active') == 'active'
+              )
+              || (
+                userId != request.auth.uid
+                && incoming().get('role', 'user') in ['user', 'admin']
+              )
+            )
+          )
+          ||
+          // Tier 2: Delegated Admin can manage regular users' affiliation & accountStatus (CANNOT grant/revoke roles or touch admins)
+          (
+            isAdmin()
+            && existing().get('role', 'user') == 'user'
+            && existing().get('email', '') != 'ngkhanh4869@gmail.com'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'affiliation', 'accountStatus', 'updatedAt'
+            ])
+          )
+          ||
+          // Tier 3a: Main Admin syncing their own profile metadata + main_admin role
+          (
+            isOwner(userId)
+            && isMainAdmin()
+            && incoming().get('role', 'main_admin') == 'main_admin'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'affiliation', 'displayName', 'email', 'photoURL', 'role', 'updatedAt'
+            ])
+          )
+          ||
+          // Tier 3b: Regular owner / delegated admin updating their own profile metadata
           (
             isOwner(userId)
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'affiliation', 'displayName', 'email', 'photoURL', 'updatedAt'
-            ])
-          )
-          ||
-          (
-            isAdmin()
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'affiliation', 'role', 'accountStatus', 'updatedAt'
             ])
           )
         );

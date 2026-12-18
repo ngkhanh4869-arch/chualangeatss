@@ -127,11 +127,11 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               type="button"
               onClick={onOpenAdmin}
-              title="Mở bảng quản trị duyệt quán, báo cáo & tài khoản"
+              title="Mở trang Admin duyệt quán, báo cáo & tài khoản"
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-lg bg-[#1C1917] text-white hover:bg-[#332E2A] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <ShieldCheck className="w-3.5 h-3.5 text-[#FBBF24]" />
-              <span className="hidden sm:inline">Quản trị</span>
+              <span className="hidden sm:inline">Admin</span>
               {adminAlertCount > 0 && (
                 <span className="px-1.5 py-px rounded bg-[#EE3E2B] text-white font-mono text-[10px] tabular-nums">
                   {adminAlertCount}

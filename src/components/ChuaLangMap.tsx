@@ -348,7 +348,7 @@ export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
           href={getGoogleMapsWalkingUrl(activeCampus, selectedEatery)}
           target="_blank"
           rel="noopener noreferrer"
-          title="Mở chỉ đường trên Google Maps"
+          title="Chỉ đường tới quán"
           className="flex-1 min-w-[120px] inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-[#EE3E2B] text-white text-xs sm:text-sm font-semibold rounded-lg hover:bg-[#D63322] transition-colors whitespace-nowrap"
         >
           <Navigation className="w-3.5 h-3.5 shrink-0" />

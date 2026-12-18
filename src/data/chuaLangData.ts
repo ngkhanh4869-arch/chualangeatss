@@ -175,14 +175,20 @@ export interface Eatery {
 }
 
 export type UserAffiliation = 'FTU' | 'DAV' | 'VYA' | 'Khách tự do';
+export type UserRole = 'user' | 'admin' | 'main_admin';
 export type EateryVerificationStatus = 'pending' | 'verified' | 'rejected';
 export type AccountStatus = 'active' | 'muted' | 'banned';
 export type FlagStatus = 'open' | 'resolved' | 'dismissed';
 
-export const ADMIN_EMAIL = 'ngkhanh4869@gmail.com';
+export const MAIN_ADMIN_EMAIL = 'ngkhanh4869@gmail.com';
+export const ADMIN_EMAIL = MAIN_ADMIN_EMAIL;
+
+export function isMainAdminEmail(email?: string | null): boolean {
+  return Boolean(email && email.toLowerCase() === MAIN_ADMIN_EMAIL);
+}
 
 export function isAdminEmail(email?: string | null): boolean {
-  return Boolean(email && email.toLowerCase() === ADMIN_EMAIL);
+  return isMainAdminEmail(email);
 }
 
 export interface ManagedUserProfile {
@@ -191,7 +197,7 @@ export interface ManagedUserProfile {
   displayName: string;
   email: string;
   photoURL?: string;
-  role: 'user' | 'admin';
+  role: UserRole;
   accountStatus: AccountStatus;
   createdAtText: string;
 }

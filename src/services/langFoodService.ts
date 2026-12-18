@@ -28,11 +28,12 @@ import {
   EateryVerificationStatus,
   FlagReport,
   FlagStatus,
-  isAdminEmail,
+  isMainAdminEmail,
   LIVE_CHECKIN_TTL_MS,
   ManagedUserProfile,
   ReviewItem,
   UserAffiliation,
+  UserRole,
 } from '../data/chuaLangData';
 
 export interface UserBookmark {
@@ -74,7 +75,13 @@ const VALID_AFFILIATIONS: UserAffiliation[] = ['FTU', 'DAV', 'VYA', 'Khách tự
 export interface UserProfileState {
   affiliation: UserAffiliation;
   accountStatus: AccountStatus;
-  role: 'user' | 'admin';
+  role: UserRole;
+}
+
+function parseRole(rawRole: unknown, email?: string | null): UserRole {
+  if (isMainAdminEmail(email) || rawRole === 'main_admin') return 'main_admin';
+  if (rawRole === 'admin') return 'admin';
+  return 'user';
 }
 
 export async function fetchUserProfileState(uid: string): Promise<UserProfileState | null> {
@@ -90,7 +97,7 @@ export async function fetchUserProfileState(uid: string): Promise<UserProfileSta
     const rawStatus = data.accountStatus;
     const accountStatus: AccountStatus =
       rawStatus === 'muted' || rawStatus === 'banned' ? rawStatus : 'active';
-    const role: 'user' | 'admin' = data.role === 'admin' ? 'admin' : 'user';
+    const role = parseRole(data.role, typeof data.email === 'string' ? data.email : undefined);
     return {
       affiliation: rawAff as UserAffiliation,
       accountStatus,
@@ -99,6 +106,41 @@ export async function fetchUserProfileState(uid: string): Promise<UserProfileSta
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
+}
+
+export function subscribeMyUserProfileState(
+  uid: string,
+  onData: (profile: UserProfileState | null) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const path = `users/${uid}`;
+  return onSnapshot(
+    doc(db, 'users', uid),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      const data = snap.data();
+      const rawAff = data.affiliation;
+      if (typeof rawAff !== 'string' || !VALID_AFFILIATIONS.includes(rawAff as UserAffiliation)) {
+        onData(null);
+        return;
+      }
+      const rawStatus = data.accountStatus;
+      const accountStatus: AccountStatus =
+        rawStatus === 'muted' || rawStatus === 'banned' ? rawStatus : 'active';
+      const role = parseRole(data.role, typeof data.email === 'string' ? data.email : undefined);
+      onData({
+        affiliation: rawAff as UserAffiliation,
+        accountStatus,
+        role,
+      });
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
 }
 
 export async function fetchUserAffiliation(uid: string): Promise<UserAffiliation | null> {
@@ -124,6 +166,9 @@ export async function saveUserAffiliation(affiliation: UserAffiliation): Promise
         displayName,
         updatedAt: serverTimestamp(),
       };
+      if (isMainAdminEmail(user.email) && existing.data().role !== 'main_admin') {
+        updatePayload.role = 'main_admin';
+      }
       if (email) updatePayload.email = email;
       if (photoURL) updatePayload.photoURL = photoURL;
       await updateDoc(ref, updatePayload);
@@ -132,7 +177,7 @@ export async function saveUserAffiliation(affiliation: UserAffiliation): Promise
         uid: user.uid,
         affiliation,
         displayName,
-        role: isAdminEmail(user.email) ? 'admin' : 'user',
+        role: isMainAdminEmail(user.email) ? 'main_admin' : 'user',
         accountStatus: 'active',
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -157,15 +202,18 @@ export async function syncExistingUserIdentity(): Promise<void> {
     const displayName = (user.displayName || 'Sinh viên Chùa Láng').trim().slice(0, 80);
     const email = (user.email || '').trim().slice(0, 254);
     const photoURL = (user.photoURL || '').trim().slice(0, 500);
+    const needsMainAdminUpgrade = isMainAdminEmail(user.email) && data.role !== 'main_admin';
     if (
       data.displayName !== displayName ||
       (email && data.email !== email) ||
-      (photoURL && data.photoURL !== photoURL)
+      (photoURL && data.photoURL !== photoURL) ||
+      needsMainAdminUpgrade
     ) {
       const updatePayload: Record<string, unknown> = {
         displayName,
         updatedAt: serverTimestamp(),
       };
+      if (needsMainAdminUpgrade) updatePayload.role = 'main_admin';
       if (email) updatePayload.email = email;
       if (photoURL) updatePayload.photoURL = photoURL;
       await updateDoc(ref, updatePayload);
@@ -637,7 +685,10 @@ export interface EateryFormPayload {
   menuImages?: string[];
 }
 
-export async function submitNewEatery(params: EateryFormPayload): Promise<string> {
+export async function submitNewEatery(
+  params: EateryFormPayload,
+  isAdminUser = false
+): Promise<string> {
   const user = auth.currentUser;
   if (!user) throw new Error('Vui lòng đăng nhập để đăng tải quán mới.');
 
@@ -657,6 +708,8 @@ export async function submitNewEatery(params: EateryFormPayload): Promise<string
     .filter((img) => typeof img === 'string' && img.length > 0 && img.length <= 180000)
     .slice(0, 3);
 
+  const canAutoVerify = isMainAdminEmail(user.email) || isAdminUser;
+
   const payload: Record<string, unknown> = {
     name: params.name.trim().slice(0, 100),
     category: params.category,
@@ -675,7 +728,7 @@ export async function submitNewEatery(params: EateryFormPayload): Promise<string
     isFastTakeaway: Boolean(params.isFastTakeaway),
     signatureDish: params.signatureDish.trim().slice(0, 120),
     authorUid: user.uid,
-    verificationStatus: isAdminEmail(user.email) ? 'verified' : 'pending',
+    verificationStatus: canAutoVerify ? 'verified' : 'pending',
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
@@ -697,7 +750,8 @@ export async function submitNewEatery(params: EateryFormPayload): Promise<string
 
 export async function updateMyEatery(
   eateryId: string,
-  params: EateryFormPayload
+  params: EateryFormPayload,
+  isAdminUser = false
 ): Promise<void> {
   const user = auth.currentUser;
   if (!user) throw new Error('Vui lòng đăng nhập để chỉnh sửa thông tin quán.');
@@ -716,6 +770,8 @@ export async function updateMyEatery(
   const cleanMenuImages = (params.menuImages || [])
     .filter((img) => typeof img === 'string' && img.length > 0 && img.length <= 180000)
     .slice(0, 3);
+
+  const canAutoVerify = isMainAdminEmail(user.email) || isAdminUser;
 
   const path = `eateries/${eateryId}`;
   try {
@@ -738,7 +794,7 @@ export async function updateMyEatery(
       signatureDish: params.signatureDish.trim().slice(0, 120),
       foodImages: cleanFoodImages,
       menuImages: cleanMenuImages,
-      verificationStatus: isAdminEmail(user.email) ? 'verified' : 'pending',
+      verificationStatus: canAutoVerify ? 'verified' : 'pending',
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -870,13 +926,14 @@ export function subscribeAdminUsers(
         const rawStatus = data.accountStatus;
         const accountStatus: AccountStatus =
           rawStatus === 'muted' || rawStatus === 'banned' ? rawStatus : 'active';
+        const email = String(data.email || '');
         return {
           uid: String(data.uid || d.id),
           affiliation,
           displayName: String(data.displayName || 'Người dùng Chùa Láng'),
-          email: String(data.email || ''),
+          email,
           photoURL: data.photoURL ? String(data.photoURL) : undefined,
-          role: data.role === 'admin' ? 'admin' : 'user',
+          role: parseRole(data.role, email),
           accountStatus,
           createdAtText: formatTimestampVi(data.createdAt),
         };
@@ -935,6 +992,7 @@ export async function adminUpdateUserAccount(
   updates: {
     accountStatus?: AccountStatus;
     affiliation?: UserAffiliation;
+    role?: 'user' | 'admin';
   }
 ): Promise<void> {
   const path = `users/${uid}`;
@@ -943,6 +1001,7 @@ export async function adminUpdateUserAccount(
   };
   if (updates.accountStatus) payload.accountStatus = updates.accountStatus;
   if (updates.affiliation) payload.affiliation = updates.affiliation;
+  if (updates.role) payload.role = updates.role;
   try {
     await updateDoc(doc(db, 'users', uid), payload);
   } catch (error) {
