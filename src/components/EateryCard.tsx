@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bookmark,
@@ -15,6 +15,7 @@ import {
   Eatery,
   formatPriceVnd,
   getEateryBusynessAtHour,
+  getEateryOpenStatus,
   getEffectiveEateryBusyness,
   getGoogleMapsWalkingUrl,
 } from '../data/chuaLangData';
@@ -24,8 +25,10 @@ interface EateryCardProps {
   activeCampus: CampusId;
   selectedHour: number;
   deviceDefaultHour?: number;
+  deviceNow?: Date;
   liveCheckin?: CrowdCheckin;
   nowMs?: number;
+  matchedMenuDish?: string | null;
   isSelected: boolean;
   isBookmarked: boolean;
   onSelect: (eatery: Eatery) => void;
@@ -38,8 +41,10 @@ export const EateryCard: React.FC<EateryCardProps> = ({
   activeCampus,
   selectedHour,
   deviceDefaultHour,
+  deviceNow,
   liveCheckin,
   nowMs,
+  matchedMenuDish,
   isSelected,
   isBookmarked,
   onSelect,
@@ -47,7 +52,38 @@ export const EateryCard: React.FC<EateryCardProps> = ({
   onToggleBookmark,
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
+  const [justPulsed, setJustPulsed] = useState(false);
+  const pulseTimerRef = useRef<number | null>(null);
   const walkMin = eatery.walkMinutes[activeCampus];
+
+  useEffect(() => {
+    return () => {
+      if (pulseTimerRef.current) {
+        window.clearTimeout(pulseTimerRef.current);
+      }
+    };
+  }, []);
+
+  const triggerPulse = () => {
+    if (pulseTimerRef.current) {
+      window.clearTimeout(pulseTimerRef.current);
+    }
+    setJustPulsed(false);
+    window.requestAnimationFrame(() => {
+      setJustPulsed(true);
+      pulseTimerRef.current = window.setTimeout(() => {
+        setJustPulsed(false);
+      }, 480);
+    });
+  };
+
+  const handleOpenWithPulse = () => {
+    onSelect(eatery);
+    triggerPulse();
+    onOpenDetail(eatery);
+  };
+
+  const openStatus = getEateryOpenStatus(eatery, deviceNow || (nowMs ? new Date(nowMs) : new Date()));
   const effectiveBusy =
     deviceDefaultHour !== undefined
       ? getEffectiveEateryBusyness(eatery, selectedHour, deviceDefaultHour, liveCheckin, nowMs)
@@ -66,16 +102,18 @@ export const EateryCard: React.FC<EateryCardProps> = ({
   return (
     <article
       onMouseEnter={() => onSelect(eatery)}
-      className={`bg-white border rounded-xl overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 ${
+      className={`bg-white border rounded-xl overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.985] ${
+        justPulsed ? 'animate-card-focus' : ''
+      } ${
         isSelected
-          ? 'border-[#EE3E2B] ring-1 ring-[#EE3E2B]/20'
+          ? 'border-[#EE3E2B] ring-2 ring-[#EE3E2B]/20 shadow-md'
           : 'border-[#E5DFD7] hover:border-[#C8BFB4]'
       }`}
     >
       {/* Clean 4:3 Food Photograph */}
       <button
         type="button"
-        onClick={() => onOpenDetail(eatery)}
+        onClick={handleOpenWithPulse}
         className="relative aspect-[4/3] w-full bg-[#F2EEE9] overflow-hidden text-left cursor-pointer group focus-visible:outline-2 focus-visible:outline-[#EE3E2B]"
       >
         {eatery.imageUrl && !imgFailed ? (
@@ -84,7 +122,7 @@ export const EateryCard: React.FC<EateryCardProps> = ({
             alt={eatery.name}
             referrerPolicy="no-referrer"
             onError={() => setImgFailed(true)}
-            className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+            className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
           />
         ) : (
           <div className="w-full h-full p-5 flex flex-col justify-between bg-gradient-to-br from-[#F7F3EC] to-[#EAE3D7]">
@@ -106,7 +144,7 @@ export const EateryCard: React.FC<EateryCardProps> = ({
           <div className="flex items-start justify-between gap-2">
             <button
               type="button"
-              onClick={() => onOpenDetail(eatery)}
+              onClick={handleOpenWithPulse}
               className="text-left min-w-0 flex-1 cursor-pointer"
             >
               <h3 className="font-display text-[17px] font-extrabold tracking-tight text-[#1C1917] leading-snug hover:text-[#EE3E2B] transition-colors line-clamp-1">
@@ -151,8 +189,25 @@ export const EateryCard: React.FC<EateryCardProps> = ({
             </span>
           </div>
 
-          {/* Core Ratings & Current Crowdedness */}
+          {/* Core Ratings, Open Status & Current Crowdedness */}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#57534E] tabular-nums pt-0.5">
+            <span
+              title={
+                openStatus.isClosingSoon && openStatus.minutesUntilClose
+                  ? `Còn ${openStatus.minutesUntilClose} phút trước khi đóng cửa`
+                  : openStatus.nextOpenLabel || eatery.openingHours || '06:00 – 22:30'
+              }
+              className={`font-semibold text-[11px] px-1.5 py-px rounded ${
+                openStatus.isClosingSoon
+                  ? 'bg-[#B45309]/12 text-[#B45309]'
+                  : openStatus.isOpen
+                  ? 'bg-[#15803D]/10 text-[#15803D]'
+                  : 'bg-[#EAE4DC] text-[#57534E]'
+              }`}
+            >
+              {openStatus.statusLabel}
+            </span>
+            <span aria-hidden="true">·</span>
             <span className="font-mono text-[11.5px] font-semibold text-[#1C1917]">
               Vệ sinh {eatery.hygieneScore.toFixed(1)}★
             </span>
@@ -183,6 +238,12 @@ export const EateryCard: React.FC<EateryCardProps> = ({
             )}
           </div>
 
+          {matchedMenuDish && (
+            <p className="text-[11.5px] text-[#2D6A3E] font-medium bg-[#2D6A3E]/8 px-2 py-1 rounded-md line-clamp-1">
+              Có món: <span className="font-semibold">{matchedMenuDish}</span>
+            </p>
+          )}
+
           {eatery.hasWarningAlert && eatery.warningNote && (
             <p className="text-xs text-[#B91C1C] font-medium flex items-start gap-1.5 pt-0.5">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
@@ -195,7 +256,7 @@ export const EateryCard: React.FC<EateryCardProps> = ({
         <div className="pt-2.5 border-t border-[#F2EEE9] flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={() => onOpenDetail(eatery)}
+            onClick={handleOpenWithPulse}
             className="text-xs font-semibold text-[#1C1917] hover:text-[#EE3E2B] transition-colors cursor-pointer py-1"
           >
             Xem thực đơn & Đánh giá
@@ -205,7 +266,10 @@ export const EateryCard: React.FC<EateryCardProps> = ({
             target="_blank"
             rel="noopener noreferrer"
             title="Chỉ đường tới quán"
-            onClick={() => onSelect(eatery)}
+            onClick={() => {
+              onSelect(eatery);
+              triggerPulse();
+            }}
             className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#EE3E2B] bg-[#EE3E2B]/8 hover:bg-[#EE3E2B] hover:text-white rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
             <Navigation className="w-3 h-3" />

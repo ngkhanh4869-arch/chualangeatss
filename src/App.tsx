@@ -3,6 +3,7 @@ import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/aut
 import {
   AlertTriangle,
   Check,
+  Map as MapIcon,
   RotateCcw,
   Search,
 } from 'lucide-react';
@@ -14,12 +15,15 @@ import {
   CrowdCheckin,
   Eatery,
   EateryCategory,
+  findMatchedMenuDish,
   FlagReport,
   formatDeviceClock,
   getDefaultPeriodHour,
+  getEateryOpenStatus,
   getEffectiveEateryBusyness,
   isMainAdminEmail,
   ManagedUserProfile,
+  normalizeSearchText,
   ReviewItem,
   SEED_EATERIES,
   SEED_REVIEWS,
@@ -92,6 +96,7 @@ export default function App() {
   const [selectedHour, setSelectedHour] = useState<number>(() => getDefaultPeriodHour(new Date()));
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<'Tất cả' | EateryCategory>('Tất cả');
+  const [filterOpenNow, setFilterOpenNow] = useState<boolean>(false);
   const [filterUnder25k, setFilterUnder25k] = useState<boolean>(false);
   const [filterUnder5Min, setFilterUnder5Min] = useState<boolean>(false);
   const [filterAC, setFilterAC] = useState<boolean>(false);
@@ -99,6 +104,7 @@ export default function App() {
   const [filterFastTakeaway, setFilterFastTakeaway] = useState<boolean>(false);
   const [filterQuietNow, setFilterQuietNow] = useState<boolean>(false);
   const [sortBy, setSortBy] = useState<SortOption>('nearest');
+  const [mobileViewMode, setMobileViewMode] = useState<'list' | 'map'>('list');
 
   // Keep live phone clock synced (no API key required)
   useEffect(() => {
@@ -328,9 +334,10 @@ export default function App() {
   );
 
   const filteredEateries = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const qNorm = normalizeSearchText(searchQuery);
     const list = visibleEateries.filter((e) => {
       if (selectedCategory !== 'Tất cả' && e.category !== selectedCategory) return false;
+      if (filterOpenNow && !getEateryOpenStatus(e, deviceNow).isOpen) return false;
       if (filterUnder25k && e.priceMin > 25000) return false;
       if (filterUnder5Min && e.walkMinutes[activeCampus] > 5) return false;
       if (filterAC && !e.hasAC) return false;
@@ -347,11 +354,13 @@ export default function App() {
         if (eff.level === 'Quá tải') return false;
       }
 
-      if (q) {
-        const hay = `${e.name} ${e.address} ${e.areaZone} ${e.signatureDish} ${e.category} ${e.menuItems
-          .map((m) => m.name)
-          .join(' ')}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+      if (qNorm) {
+        const hay = normalizeSearchText(
+          `${e.name} ${e.address} ${e.areaZone} ${e.signatureDish} ${e.category} ${e.menuItems
+            .map((m) => `${m.name} ${m.note || ''}`)
+            .join(' ')}`
+        );
+        if (!hay.includes(qNorm)) return false;
       }
       return true;
     });
@@ -366,6 +375,7 @@ export default function App() {
     crowdCheckins,
     searchQuery,
     selectedCategory,
+    filterOpenNow,
     filterUnder25k,
     filterUnder5Min,
     filterAC,
@@ -375,12 +385,14 @@ export default function App() {
     activeCampus,
     selectedHour,
     deviceDefaultHour,
+    deviceNow,
     nowMs,
     sortBy,
   ]);
 
   const activeFilterCount =
     (selectedCategory !== 'Tất cả' ? 1 : 0) +
+    (filterOpenNow ? 1 : 0) +
     (filterUnder25k ? 1 : 0) +
     (filterUnder5Min ? 1 : 0) +
     (filterAC ? 1 : 0) +
@@ -392,6 +404,7 @@ export default function App() {
   const resetAllFilters = () => {
     setSearchQuery('');
     setSelectedCategory('Tất cả');
+    setFilterOpenNow(false);
     setFilterUnder25k(false);
     setFilterUnder5Min(false);
     setFilterAC(false);
@@ -591,7 +604,7 @@ export default function App() {
                   type="search"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Tìm món ăn, tên quán, Ngõ 91, Ngõ 59..."
+                  placeholder="Tìm món ăn (bún chả, xôi...), tên quán, ngõ..."
                   className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-[#FAF8F5] border border-[#E5DFD7] rounded-lg focus:outline-none focus:border-[#EE3E2B]"
                 />
               </div>
@@ -602,6 +615,19 @@ export default function App() {
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <div className="flex flex-wrap items-center gap-1.5">
               {/* Primary Highlighted Filters (Warm Basil Green -> Warm Tomato Red when active) */}
+              <button
+                type="button"
+                aria-pressed={filterOpenNow}
+                onClick={() => setFilterOpenNow((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
+                  filterOpenNow
+                    ? 'bg-[#EE3E2B] text-white border-[#C82817] ring-2 ring-[#EE3E2B]/25 shadow-sm'
+                    : 'bg-[#2D6A3E] text-white border-[#235431] hover:bg-[#235431] shadow-xs'
+                }`}
+              >
+                {filterOpenNow && <Check className="w-3.5 h-3.5 shrink-0" />}
+                <span>Đang mở cửa</span>
+              </button>
               <button
                 type="button"
                 aria-pressed={filterQuietNow}
@@ -710,10 +736,14 @@ export default function App() {
       </section>
 
       {/* Main Split Map + List Explorer */}
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6">
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 pb-24 lg:pb-6">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left Column: Eatery List */}
-          <div className="lg:col-span-7 space-y-4">
+          {/* Eatery List (below map on mobile, left column on desktop) */}
+          <div
+            className={`${
+              mobileViewMode === 'list' ? 'block' : 'hidden'
+            } order-2 lg:order-1 lg:block lg:col-span-7 space-y-4`}
+          >
             {/* Result Counter */}
             <div className="flex items-center justify-between gap-3">
               <h1 className="font-display text-lg sm:text-xl font-bold text-[#1C1917] tabular-nums">
@@ -757,12 +787,19 @@ export default function App() {
                     activeCampus={activeCampus}
                     selectedHour={selectedHour}
                     deviceDefaultHour={deviceDefaultHour}
+                    deviceNow={deviceNow}
                     liveCheckin={crowdCheckins[eatery.id]}
                     nowMs={nowMs}
+                    matchedMenuDish={
+                      searchQuery.trim() ? findMatchedMenuDish(eatery, searchQuery) : null
+                    }
                     isSelected={selectedMapEateryId === eatery.id}
                     isBookmarked={bookmarkedSet.has(eatery.id)}
                     onSelect={(e) => setSelectedMapEateryId(e.id)}
-                    onOpenDetail={(e) => setDetailEateryId(e.id)}
+                    onOpenDetail={(e) => {
+                      setSelectedMapEateryId(e.id);
+                      setDetailEateryId(e.id);
+                    }}
                     onToggleBookmark={handleToggleBookmark}
                   />
                 ))}
@@ -770,8 +807,8 @@ export default function App() {
             )}
           </div>
 
-          {/* Right Column: Sticky Interactive Chùa Láng Map */}
-          <aside className="lg:col-span-5 lg:sticky lg:top-20">
+          {/* Interactive Chùa Láng Map (top on mobile, sticky right column on desktop) */}
+          <aside className="block order-1 lg:order-2 lg:col-span-5 lg:sticky lg:top-20">
             <ChuaLangMap
               eateries={filteredEateries}
               activeCampus={activeCampus}
@@ -779,6 +816,7 @@ export default function App() {
               selectedHour={selectedHour}
               deviceDefaultHour={deviceDefaultHour}
               deviceClockText={deviceClockText}
+              deviceNow={deviceNow}
               nowMs={nowMs}
               liveCheckinsByEatery={crowdCheckins}
               onHourChange={setSelectedHour}
@@ -787,6 +825,8 @@ export default function App() {
               onOpenDetail={(e) => setDetailEateryId(e.id)}
               searchQuery={searchQuery}
               onSearchChange={setSearchQuery}
+              filterOpenNow={filterOpenNow}
+              onToggleOpenNow={() => setFilterOpenNow((v) => !v)}
               filterQuietNow={filterQuietNow}
               onToggleQuietNow={() => setFilterQuietNow((v) => !v)}
               filterUnder5Min={filterUnder5Min}
@@ -796,13 +836,30 @@ export default function App() {
               selectedCategory={selectedCategory}
               onCategoryChange={setSelectedCategory}
               onResetFilters={resetAllFilters}
+              mobileMapActive={mobileViewMode === 'map'}
+              onSwitchToList={() => setMobileViewMode('list')}
             />
           </aside>
         </div>
       </main>
 
+      {/* Sticky Mobile Button to Toggle Map View */}
+      {mobileViewMode === 'list' && activeSection === 'explore' && !detailEatery && !adminPageOpen && (
+        <button
+          type="button"
+          onClick={() => {
+            setMobileViewMode('map');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          className="lg:hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-30 inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#1C1917] text-white text-xs font-bold shadow-xl border border-white/15 hover:bg-[#332E2A] active:scale-[0.98] transition-all cursor-pointer"
+        >
+          <MapIcon className="w-4 h-4 text-[#EE3E2B]" />
+          <span>Xem bản đồ ({filteredEateries.length})</span>
+        </button>
+      )}
+
       {/* Quiet Footer */}
-      <footer className="border-t border-[#E5DFD7] bg-white mt-8">
+      <footer className="border-t border-[#E5DFD7] bg-white mt-8 pb-20 lg:pb-0">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#57534E]">
           <div>
             ChuaLangEats · Bản đồ ăn uống sinh viên Chùa Láng (FTU · DAV · VYA)
@@ -866,8 +923,11 @@ export default function App() {
           eateries={visibleEateries}
           activeCampus={activeCampus}
           selectedHour={selectedHour}
+          deviceDefaultHour={deviceDefaultHour}
           deviceNow={deviceNow}
           deviceClockText={deviceClockText}
+          nowMs={nowMs}
+          liveCheckinsByEatery={crowdCheckins}
           onClose={() => setActiveSection('explore')}
           onOpenDetail={(e) => {
             setSelectedMapEateryId(e.id);

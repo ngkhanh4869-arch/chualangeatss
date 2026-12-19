@@ -66,7 +66,7 @@ service cloud.firestore {
           'mapX', 'mapY', 'hasAC', 'isFastTakeaway', 'signatureDish', 'authorUid', 'createdAt'
         ])
         && data.keys().hasOnly([
-          'name', 'category', 'address', 'areaZone', 'priceMin', 'priceMax',
+          'name', 'category', 'address', 'areaZone', 'openingHours', 'priceMin', 'priceMax',
           'walkMinutesFtu', 'walkMinutesDav', 'walkMinutesVya', 'lat', 'lng',
           'mapX', 'mapY', 'hasAC', 'isFastTakeaway', 'signatureDish',
           'foodImages', 'menuImages', 'authorUid', 'verificationStatus', 'moderationNote',
@@ -76,6 +76,7 @@ service cloud.firestore {
         && data.category is string && data.category in ['Cơm & Xôi', 'Bún & Phở', 'Bánh mì & Ăn nhanh', 'Chè & Đồ uống', 'Mì & Quán ngồi']
         && data.address is string && data.address.size() >= 3 && data.address.size() <= 160
         && data.areaZone is string && data.areaZone in ['Ngõ 91 - Cạnh FTU', 'Ngõ 59 - Gần KTX VYA', 'Cổng & Cạnh DAV', 'Mặt đường Chùa Láng']
+        && (!('openingHours' in data) || (data.openingHours is string && data.openingHours.size() <= 60))
         && data.priceMin is number && data.priceMin >= 5000 && data.priceMin <= 500000
         && data.priceMax is number && data.priceMax >= data.priceMin && data.priceMax <= 500000
         && data.walkMinutesFtu is number && data.walkMinutesFtu >= 1 && data.walkMinutesFtu <= 30
@@ -256,7 +257,7 @@ service cloud.firestore {
           (
             isAdmin()
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'name', 'category', 'address', 'areaZone', 'priceMin', 'priceMax',
+              'name', 'category', 'address', 'areaZone', 'openingHours', 'priceMin', 'priceMax',
               'walkMinutesFtu', 'walkMinutesDav', 'walkMinutesVya', 'lat', 'lng', 'mapX', 'mapY',
               'hasAC', 'isFastTakeaway', 'signatureDish', 'foodImages', 'menuImages',
               'verificationStatus', 'moderationNote', 'updatedAt'
@@ -269,7 +270,7 @@ service cloud.firestore {
             && userIsActive()
             && (!('verificationStatus' in incoming()) || incoming().verificationStatus == 'pending')
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'name', 'category', 'address', 'areaZone', 'priceMin', 'priceMax',
+              'name', 'category', 'address', 'areaZone', 'openingHours', 'priceMin', 'priceMax',
               'walkMinutesFtu', 'walkMinutesDav', 'walkMinutesVya', 'lat', 'lng', 'mapX', 'mapY',
               'hasAC', 'isFastTakeaway', 'signatureDish', 'foodImages', 'menuImages',
               'verificationStatus', 'updatedAt'

@@ -246,6 +246,7 @@ function mapEateryDoc(id: string, data: Record<string, unknown>): Eatery {
     category: (data.category as EateryCategory) || 'Cơm & Xôi',
     address: String(data.address || ''),
     areaZone: (data.areaZone as AreaZone) || 'Mặt đường Chùa Láng',
+    openingHours: data.openingHours ? String(data.openingHours) : undefined,
     priceMin: Number(data.priceMin || 20000),
     priceMax: Number(data.priceMax || 35000),
     walkMinutes: {
@@ -742,6 +743,7 @@ export interface EateryFormPayload {
   category: EateryCategory;
   address: string;
   areaZone: AreaZone;
+  openingHours?: string;
   priceMin: number;
   priceMax: number;
   hasAC: boolean;
@@ -775,6 +777,7 @@ export async function submitNewEatery(
   const cleanMenuImages = (params.menuImages || [])
     .filter((img) => typeof img === 'string' && img.length > 0 && img.length <= 180000)
     .slice(0, 3);
+  const cleanOpeningHours = (params.openingHours || '').trim().slice(0, 60);
 
   const canAutoVerify = isMainAdminEmail(user.email) || isAdminUser;
 
@@ -801,6 +804,9 @@ export async function submitNewEatery(
     updatedAt: serverTimestamp(),
   };
 
+  if (cleanOpeningHours) {
+    payload.openingHours = cleanOpeningHours;
+  }
   if (cleanFoodImages.length > 0) {
     payload.foodImages = cleanFoodImages;
   }
@@ -841,6 +847,8 @@ export async function updateMyEatery(
 
   const canAutoVerify = isMainAdminEmail(user.email) || isAdminUser;
 
+  const cleanOpeningHours = (params.openingHours || '').trim().slice(0, 60);
+
   const path = `eateries/${eateryId}`;
   try {
     await updateDoc(doc(db, 'eateries', eateryId), {
@@ -848,6 +856,7 @@ export async function updateMyEatery(
       category: params.category,
       address: params.address.trim().slice(0, 160),
       areaZone: params.areaZone,
+      openingHours: cleanOpeningHours,
       priceMin: minP,
       priceMax: maxP,
       walkMinutesFtu: geo.walkMinutes.FTU,

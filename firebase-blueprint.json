@@ -27,6 +27,11 @@
           "enum": ["Ngõ 91 - Cạnh FTU", "Ngõ 59 - Gần KTX VYA", "Cổng & Cạnh DAV", "Mặt đường Chùa Láng"],
           "description": "Khu vực tiểu vùng Chùa Láng"
         },
+        "openingHours": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Giờ mở cửa hàng ngày (VD: 06:30 – 22:00)"
+        },
         "priceMin": {
           "type": "number",
           "description": "Giá thấp nhất (VNĐ)"

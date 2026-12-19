@@ -3,6 +3,7 @@ import { User } from 'firebase/auth';
 import {
   Camera,
   CheckCircle2,
+  Clock,
   FileImage,
   Loader2,
   LocateFixed,
@@ -62,6 +63,20 @@ export const ContributeModal: React.FC<ContributeModalProps> = ({
   const [priceMin, setPriceMin] = useState(String(editingEatery?.priceMin ?? 20000));
   const [priceMax, setPriceMax] = useState(String(editingEatery?.priceMax ?? 35000));
   const [signatureDish, setSignatureDish] = useState(editingEatery?.signatureDish || '');
+  const parseInitialHours = (raw?: string): { open: string; close: string } => {
+    const match = raw?.match(/(\d{1,2}):(\d{2})\s*[–-]\s*(\d{1,2}):(\d{2})/);
+    if (match) {
+      return {
+        open: `${match[1].padStart(2, '0')}:${match[2]}`,
+        close: `${match[3].padStart(2, '0')}:${match[4]}`,
+      };
+    }
+    return { open: '06:30', close: '22:00' };
+  };
+
+  const initialHours = parseInitialHours(editingEatery?.openingHours);
+  const [openTime, setOpenTime] = useState<string>(initialHours.open);
+  const [closeTime, setCloseTime] = useState<string>(initialHours.close);
   const [hasAC, setHasAC] = useState(Boolean(editingEatery?.hasAC));
   const [isFastTakeaway, setIsFastTakeaway] = useState(
     editingEatery ? editingEatery.isFastTakeaway : true
@@ -101,6 +116,9 @@ export const ContributeModal: React.FC<ContributeModalProps> = ({
       setPriceMin(String(editingEatery.priceMin));
       setPriceMax(String(editingEatery.priceMax));
       setSignatureDish(editingEatery.signatureDish);
+      const parsedHours = parseInitialHours(editingEatery.openingHours);
+      setOpenTime(parsedHours.open);
+      setCloseTime(parsedHours.close);
       setHasAC(editingEatery.hasAC);
       setIsFastTakeaway(editingEatery.isFastTakeaway);
       setFoodImages(editingEatery.foodImages || []);
@@ -278,11 +296,14 @@ export const ContributeModal: React.FC<ContributeModalProps> = ({
     setEaterySaving(true);
     setEateryMsg(null);
     try {
+      const formattedHours =
+        openTime && closeTime ? `${openTime} – ${closeTime}` : undefined;
       const payload = {
         name,
         category,
         address,
         areaZone,
+        openingHours: formattedHours,
         priceMin: Number(priceMin) || 20000,
         priceMax: Number(priceMax) || 35000,
         hasAC,
@@ -483,6 +504,66 @@ export const ContributeModal: React.FC<ContributeModalProps> = ({
                     placeholder="Bún bò · 25k"
                     className="w-full px-3 py-2 border border-[#E5DFD7] rounded-lg focus:outline-none focus:border-[#EE3E2B]"
                   />
+                </div>
+              </div>
+
+              {/* Opening Hours Input & Quick Presets */}
+              <div className="p-3 rounded-xl bg-[#FAF8F5] border border-[#E5DFD7] space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-[#1C1917] flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-[#EE3E2B]" />
+                    <span>Giờ mở cửa hàng ngày</span>
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { label: 'Cả ngày', open: '06:30', close: '22:00' },
+                      { label: 'Sáng–Trưa', open: '06:30', close: '14:00' },
+                      { label: 'Chiều–Tối', open: '16:00', close: '22:30' },
+                    ].map((preset) => {
+                      const active = openTime === preset.open && closeTime === preset.close;
+                      return (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => {
+                            setOpenTime(preset.open);
+                            setCloseTime(preset.close);
+                          }}
+                          className={`px-2 py-1 rounded-md text-[11px] font-semibold border transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#1C1917] text-white border-[#1C1917]'
+                              : 'bg-white text-[#57534E] border-[#D6CFC4] hover:border-[#EE3E2B]'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#57534E] mb-1">
+                      Mở cửa lúc
+                    </label>
+                    <input
+                      type="time"
+                      value={openTime}
+                      onChange={(e) => setOpenTime(e.target.value)}
+                      className="w-full px-3 py-1.5 bg-white border border-[#E5DFD7] rounded-lg tabular-nums focus:outline-none focus:border-[#EE3E2B]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-[#57534E] mb-1">
+                      Đóng cửa lúc
+                    </label>
+                    <input
+                      type="time"
+                      value={closeTime}
+                      onChange={(e) => setCloseTime(e.target.value)}
+                      className="w-full px-3 py-1.5 bg-white border border-[#E5DFD7] rounded-lg tabular-nums focus:outline-none focus:border-[#EE3E2B]"
+                    />
+                  </div>
                 </div>
               </div>
 

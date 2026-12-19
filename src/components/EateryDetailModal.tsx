@@ -28,6 +28,7 @@ import {
   Eatery,
   formatPriceVnd,
   formatWalkMinutesLabel,
+  getEateryOpenStatus,
   getEffectiveEateryBusyness,
   getGoogleMapsWalkingUrl,
   getPeriodForHour,
@@ -383,9 +384,31 @@ export const EateryDetailModal: React.FC<EateryDetailModalProps> = ({
             >
               {eatery.name}
             </h2>
-            <p className="text-xs text-[#57534E] mt-0.5">
-              {eatery.address}
-              {eatery.openingHours ? ` · Mở cửa: ${eatery.openingHours}` : ''}
+            <p className="text-xs text-[#57534E] mt-0.5 flex flex-wrap items-center gap-1.5">
+              <span>{eatery.address}</span>
+              {eatery.openingHours && <span>· Mở cửa: {eatery.openingHours}</span>}
+              {(() => {
+                const openSt = getEateryOpenStatus(eatery, new Date(nowMs));
+                return (
+                  <span
+                    className={`inline-flex items-center px-1.5 py-px rounded text-[11px] font-semibold ${
+                      openSt.isClosingSoon
+                        ? 'bg-[#B45309]/12 text-[#B45309]'
+                        : openSt.isOpen
+                        ? 'bg-[#15803D]/10 text-[#15803D]'
+                        : 'bg-[#EAE4DC] text-[#57534E]'
+                    }`}
+                  >
+                    {openSt.isClosingSoon && openSt.minutesUntilClose
+                      ? `Sắp đóng (còn ${openSt.minutesUntilClose}p)`
+                      : openSt.isOpen
+                      ? 'Đang mở cửa'
+                      : openSt.nextOpenLabel
+                      ? `Đã đóng · ${openSt.nextOpenLabel}`
+                      : 'Đã đóng cửa'}
+                  </span>
+                );
+              })()}
             </p>
             {eatery.focusNote && (
               <p className="text-xs text-[#1C1917] font-medium mt-1">

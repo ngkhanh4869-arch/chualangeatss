@@ -3,8 +3,12 @@ import {
   AlertTriangle,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
   Clock,
   ExternalLink,
+  List,
   Maximize2,
   Minimize2,
   Navigation,
@@ -13,6 +17,7 @@ import {
   Search,
   Snowflake,
   Users,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -24,6 +29,7 @@ import {
   Eatery,
   EateryCategory,
   formatPriceVnd,
+  getEateryOpenStatus,
   getEffectiveEateryBusyness,
   getGoogleMapsWalkingUrl,
   getPeriodForHour,
@@ -46,6 +52,7 @@ interface ChuaLangMapProps {
   selectedHour: number;
   deviceDefaultHour: number;
   deviceClockText: string;
+  deviceNow?: Date;
   nowMs?: number;
   liveCheckinsByEatery?: Record<string, CrowdCheckin>;
   onHourChange: (hour: number) => void;
@@ -54,6 +61,8 @@ interface ChuaLangMapProps {
   onOpenDetail: (eatery: Eatery) => void;
   searchQuery?: string;
   onSearchChange?: (value: string) => void;
+  filterOpenNow?: boolean;
+  onToggleOpenNow?: () => void;
   filterQuietNow?: boolean;
   onToggleQuietNow?: () => void;
   filterUnder5Min?: boolean;
@@ -63,6 +72,8 @@ interface ChuaLangMapProps {
   selectedCategory?: 'Tất cả' | EateryCategory;
   onCategoryChange?: (category: 'Tất cả' | EateryCategory) => void;
   onResetFilters?: () => void;
+  mobileMapActive?: boolean;
+  onSwitchToList?: () => void;
 }
 
 function getBusyColor(level: BusyLevel): { text: string; bg: string } {
@@ -116,6 +127,7 @@ export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
   selectedHour,
   deviceDefaultHour,
   deviceClockText,
+  deviceNow,
   nowMs,
   liveCheckinsByEatery,
   onHourChange,
@@ -124,6 +136,8 @@ export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
   onOpenDetail,
   searchQuery = '',
   onSearchChange,
+  filterOpenNow = false,
+  onToggleOpenNow,
   filterQuietNow = false,
   onToggleQuietNow,
   filterUnder5Min = false,
@@ -133,12 +147,17 @@ export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
   selectedCategory = 'Tất cả',
   onCategoryChange,
   onResetFilters,
+  mobileMapActive = false,
+  onSwitchToList,
 }) => {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [zoom, setZoom] = useState<number>(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [mobileSheetOpen, setMobileSheetOpen] = useState<boolean>(true);
+  const [cardPulseKey, setCardPulseKey] = useState<number>(0);
+  const didMountPulseRef = useRef<boolean>(false);
   const [viewportSize, setViewportSize] = useState<{ width: number; height: number }>({
     width: 520,
     height: 430,
@@ -156,10 +175,29 @@ export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
   } | null>(null);
 
   const campus = CAMPUSES[activeCampus];
-  const selectedEatery =
-    eateries.find((e) => e.id === selectedEateryId) || eateries[0] || null;
+  const selectedIndex = eateries.findIndex((e) => e.id === selectedEateryId);
+  const resolvedIndex = selectedIndex >= 0 ? selectedIndex : 0;
+  const selectedEatery = eateries[resolvedIndex] || null;
   const activePeriod = getPeriodForHour(selectedHour);
   const isViewingLivePhoneHour = selectedHour === deviceDefaultHour;
+  const currentTimeDate = deviceNow || (nowMs ? new Date(nowMs) : new Date());
+
+  useEffect(() => {
+    if (!didMountPulseRef.current) {
+      didMountPulseRef.current = true;
+      return;
+    }
+    if (selectedEatery?.id) {
+      setCardPulseKey((k) => k + 1);
+    }
+  }, [selectedEatery?.id]);
+
+  const handleCycleEatery = (delta: number) => {
+    if (eateries.length <= 1) return;
+    const nextIdx = (resolvedIndex + delta + eateries.length) % eateries.length;
+    onSelectEatery(eateries[nextIdx]);
+    setMobileSheetOpen(true);
+  };
 
   const MIN_ZOOM = 1;
   const MAX_ZOOM = 2.75;
@@ -180,7 +218,7 @@ export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
     const observer = new ResizeObserver(updateSize);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [isFullscreen]);
+  }, [isFullscreen, mobileMapActive, mobileSheetOpen]);
 
   const clampPan = (nextX: number, nextY: number, targetZoom: number) => {
     const { width, height } = viewportSize;
@@ -286,16 +324,38 @@ export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
 
   const pinCompensateScale = zoom > 1 ? Number((1 / Math.pow(zoom, 0.65)).toFixed(3)) : 1;
 
+  const selectedOpenStatus = selectedEatery
+    ? getEateryOpenStatus(selectedEatery, currentTimeDate)
+    : null;
+
   const selectedQuickCard = selectedEatery ? (
     <div className="space-y-2.5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="font-mono text-[11px] text-[#57534E] tabular-nums">
-            Đi bộ {selectedEatery.walkMinutes[activeCampus]}p từ {campus.shortName}
+          <div className="font-mono text-[11px] text-[#57534E] tabular-nums flex flex-wrap items-center gap-1.5">
+            <span>Đi bộ {selectedEatery.walkMinutes[activeCampus]}p từ {campus.shortName}</span>
+            {selectedOpenStatus && (
+              <span
+                className={`font-sans px-1.5 py-px rounded text-[10px] font-semibold ${
+                  selectedOpenStatus.isClosingSoon
+                    ? 'bg-[#B45309]/12 text-[#B45309]'
+                    : selectedOpenStatus.isOpen
+                    ? 'bg-[#15803D]/10 text-[#15803D]'
+                    : 'bg-[#EAE4DC] text-[#57534E]'
+                }`}
+              >
+                {selectedOpenStatus.statusLabel}
+              </span>
+            )}
           </div>
           <h3 className="font-display text-base sm:text-lg font-extrabold text-[#1C1917] truncate mt-0.5">
             {selectedEatery.name}
           </h3>
+          {selectedEatery.signatureDish && (
+            <p className="text-[11px] text-[#57534E] truncate">
+              Món nổi bật: <span className="font-medium text-[#1C1917]">{selectedEatery.signatureDish}</span>
+            </p>
+          )}
         </div>
         <div className="text-right shrink-0">
           <div className="font-mono text-sm font-bold text-[#EE3E2B] tabular-nums">
@@ -429,6 +489,16 @@ export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
+            {mobileMapActive && onSwitchToList && !isFullscreen && (
+              <button
+                type="button"
+                onClick={onSwitchToList}
+                className="lg:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold bg-[#1C1917] text-white rounded-lg hover:bg-[#332E2A] transition-colors cursor-pointer"
+              >
+                <List className="w-3.5 h-3.5" />
+                <span>Danh sách ({eateries.length})</span>
+              </button>
+            )}
             {!isViewingLivePhoneHour && (
               <button
                 type="button"
@@ -544,6 +614,7 @@ export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
         {/* Fullscreen Quick Filter Bar */}
         {isFullscreen &&
           (onSearchChange ||
+            onToggleOpenNow ||
             onToggleQuietNow ||
             onToggleUnder5Min ||
             onToggleUnder25k ||
@@ -557,10 +628,26 @@ export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
                       type="search"
                       value={searchQuery}
                       onChange={(e) => onSearchChange(e.target.value)}
-                      placeholder="Tìm quán, món, ngõ..."
+                      placeholder="Tìm quán, món ăn, ngõ..."
                       className="w-full pl-8 pr-2.5 py-1 text-xs bg-white border border-[#D6CFC4] rounded-lg focus:outline-none focus:border-[#EE3E2B]"
                     />
                   </div>
+                )}
+
+                {onToggleOpenNow && (
+                  <button
+                    type="button"
+                    aria-pressed={filterOpenNow}
+                    onClick={onToggleOpenNow}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold rounded-lg border transition-colors whitespace-nowrap cursor-pointer ${
+                      filterOpenNow
+                        ? 'bg-[#EE3E2B] text-white border-[#C82817]'
+                        : 'bg-[#2D6A3E] text-white border-[#235431] hover:bg-[#235431]'
+                    }`}
+                  >
+                    {filterOpenNow && <Check className="w-3 h-3 shrink-0" />}
+                    <span>Đang mở cửa</span>
+                  </button>
                 )}
 
                 {onToggleQuietNow && (
@@ -635,6 +722,7 @@ export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
                 </span>
                 {onResetFilters &&
                   (searchQuery.trim() ||
+                    filterOpenNow ||
                     filterQuietNow ||
                     filterUnder5Min ||
                     filterUnder25k ||
@@ -664,7 +752,13 @@ export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
             applyZoom(zoom + (e.deltaY < 0 ? 0.2 : -0.2));
           }}
           className={`relative w-full bg-[#F5F2EC] select-none overflow-hidden ${
-            isFullscreen ? 'flex-1 min-h-0' : 'h-[380px] sm:h-[430px]'
+            isFullscreen
+              ? 'flex-1 min-h-0'
+              : mobileMapActive
+              ? mobileSheetOpen
+                ? 'h-[54vh] min-h-[340px] lg:h-[430px]'
+                : 'h-[70vh] min-h-[420px] lg:h-[430px]'
+              : 'h-[380px] sm:h-[430px]'
           } ${zoom > 1 ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') : ''}`}
         >
           {/* Zoom & Pan Transform Layer */}
@@ -933,7 +1027,10 @@ export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
                   <button
                     key={eatery.id}
                     type="button"
-                    onClick={() => onSelectEatery(eatery)}
+                    onClick={() => {
+                      onSelectEatery(eatery);
+                      setMobileSheetOpen(true);
+                    }}
                     style={{
                       left: `${eatery.mapX}%`,
                       top: `${eatery.mapY}%`,
@@ -952,24 +1049,32 @@ export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
                           {eatery.name} · {formatPriceVnd(eatery.priceMin)}
                         </span>
                       )}
-                      <div
-                        className={`w-7 h-7 rounded-full flex items-center justify-center border-2 shadow-sm ${
-                          isWarning
-                            ? 'bg-[#B91C1C] border-white text-white'
-                            : isSelected
-                            ? 'bg-[#EE3E2B] border-white text-white'
-                            : busy === 'Đóng cửa'
-                            ? 'bg-[#E5DFD7] border-[#A8A095] text-[#57534E]'
-                            : busy === 'Quá tải'
-                            ? 'bg-white border-[#B91C1C] text-[#B91C1C]'
-                            : busy === 'Đông vừa'
-                            ? 'bg-white border-[#B45309] text-[#B45309]'
-                            : 'bg-white border-[#15803D] text-[#15803D]'
-                        }`}
-                      >
-                        <span className="font-mono text-[10px] font-bold tabular-nums">
-                          {eatery.walkMinutes[activeCampus]}p
-                        </span>
+                      <div className="relative">
+                        {isSelected && (
+                          <span
+                            className="absolute inset-0 rounded-full bg-[#EE3E2B]/40 animate-ping"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <div
+                          className={`relative w-7 h-7 rounded-full flex items-center justify-center border-2 shadow-sm ${
+                            isWarning
+                              ? 'bg-[#B91C1C] border-white text-white'
+                              : isSelected
+                              ? 'bg-[#EE3E2B] border-white text-white'
+                              : busy === 'Đóng cửa'
+                              ? 'bg-[#E5DFD7] border-[#A8A095] text-[#57534E]'
+                              : busy === 'Quá tải'
+                              ? 'bg-white border-[#B91C1C] text-[#B91C1C]'
+                              : busy === 'Đông vừa'
+                              ? 'bg-white border-[#B45309] text-[#B45309]'
+                              : 'bg-white border-[#15803D] text-[#15803D]'
+                          }`}
+                        >
+                          <span className="font-mono text-[10px] font-bold tabular-nums">
+                            {eatery.walkMinutes[activeCampus]}p
+                          </span>
+                        </div>
                       </div>
                     </div>
                   </button>
@@ -1000,7 +1105,12 @@ export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
 
           {/* Fullscreen Floating Selected Eatery Card (Desktop sm+ bottom-left) */}
           {isFullscreen && (
-            <div className="hidden sm:block absolute bottom-4 left-4 z-20 w-[380px] max-w-[calc(100%-12.5rem)] overflow-hidden bg-white/95 backdrop-blur-sm border border-[#E5DFD7] rounded-xl p-4 shadow-xl">
+            <div
+              key={`fs-${cardPulseKey}`}
+              className={`hidden sm:block absolute bottom-4 left-4 z-20 w-[380px] max-w-[calc(100%-12.5rem)] overflow-hidden bg-white/95 backdrop-blur-sm border border-[#E5DFD7] rounded-xl p-4 shadow-xl transition-transform duration-200 ${
+                cardPulseKey > 0 ? 'animate-card-focus' : ''
+              }`}
+            >
               {selectedQuickCard}
             </div>
           )}
@@ -1058,15 +1168,96 @@ export const ChuaLangMap: React.FC<ChuaLangMapProps> = ({
               </button>
             </div>
           </div>
+          {/* Mobile Collapsed Bottom Sheet Restore Pill Bar (when user minimizes sheet) */}
+          {(mobileMapActive || isFullscreen) && !mobileSheetOpen && selectedEatery && (
+            <div className="lg:hidden absolute bottom-3 left-3 right-16 z-20 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setMobileSheetOpen(true)}
+                className="flex-1 min-w-0 flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/95 backdrop-blur-sm border border-[#D6CFC4] shadow-lg text-left cursor-pointer"
+              >
+                <span className="text-xs font-bold text-[#1C1917] truncate">
+                  {selectedEatery.name} · {selectedEatery.walkMinutes[activeCampus]}p
+                </span>
+                <ChevronUp className="w-4 h-4 text-[#EE3E2B] shrink-0" />
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* Selected Eatery Quick Card (Docked bottom in sidebar mode, and mobile-only in fullscreen) */}
+        {/* Mobile Bottom Sheet (for Mobile Map View or Mobile Fullscreen) */}
+        {(mobileMapActive || isFullscreen) && (
+          <div
+            className={`${
+              isFullscreen ? 'sm:hidden' : 'lg:hidden'
+            } ${
+              mobileSheetOpen ? 'block' : 'hidden'
+            } border-t border-[#E5DFD7] bg-white rounded-t-2xl -mt-3 relative z-25 shadow-[0_-8px_24px_rgba(28,25,23,0.08)]`}
+          >
+            <div className="px-4 pt-2 pb-1 flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setMobileSheetOpen(false)}
+                aria-label="Thu gọn thẻ thông tin quán"
+                className="flex items-center gap-2 text-[11px] text-[#57534E] cursor-pointer"
+              >
+                <span className="w-8 h-1 rounded-full bg-[#D6CFC4] inline-block" />
+                {eateries.length > 0 && (
+                  <span className="font-mono tabular-nums">
+                    Quán {resolvedIndex + 1}/{eateries.length}
+                  </span>
+                )}
+              </button>
+              <div className="flex items-center gap-1">
+                {eateries.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleCycleEatery(-1)}
+                      aria-label="Quán trước trên bản đồ"
+                      className="p-1.5 rounded-lg border border-[#E5DFD7] text-[#1C1917] hover:bg-[#FAF8F5] cursor-pointer"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCycleEatery(1)}
+                      aria-label="Quán tiếp theo trên bản đồ"
+                      className="p-1.5 rounded-lg border border-[#E5DFD7] text-[#1C1917] hover:bg-[#FAF8F5] cursor-pointer"
+                    >
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setMobileSheetOpen(false)}
+                  aria-label="Ẩn bảng chi tiết nhanh"
+                  className="p-1.5 rounded-lg text-[#57534E] hover:bg-[#F2EEE9] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+            <div
+              key={`sheet-${cardPulseKey}`}
+              className={`px-4 pb-4 pt-1 ${cardPulseKey > 0 ? 'animate-card-focus' : ''}`}
+            >
+              {selectedQuickCard}
+            </div>
+          </div>
+        )}
+
+        {/* Selected Eatery Quick Card (Desktop Sidebar mode only when mobileMapActive, or regular sidebar) */}
         <div
-          className={
+          key={`sidebar-${cardPulseKey}`}
+          className={`${
             isFullscreen
-              ? 'sm:hidden p-3.5 border-t border-[#E5DFD7] bg-white z-20'
+              ? 'hidden'
+              : mobileMapActive
+              ? 'hidden lg:block p-4 border-t border-[#E5DFD7] bg-white'
               : 'p-4 border-t border-[#E5DFD7] bg-white'
-          }
+          } ${cardPulseKey > 0 ? 'animate-card-focus' : ''}`}
         >
           {selectedQuickCard}
         </div>
